@@ -2,7 +2,7 @@
 
 Use this guide after the user opts in to animation or includes motion in the brief. Use the motion style and anatomy requested for the asset.
 
-For other species, use the [animal motion references](animal-motion.md). Match the gait to the animal, its speed, and its environment before choosing poses or timing. If the movement is unfamiliar, follow the guide's steps for finding footage or frame-by-frame references.
+For animal animation, start with the [animal motion gallery](animal-motion-gallery.md) to choose a comparable example and its Play Mode checks. Match the gait to the animal, its speed, and its environment. For an unmatched or unfamiliar movement, use the [species motion references](animal-motion.md) and follow their footage and frame-study steps.
 
 ## Plesiosaurus references
 

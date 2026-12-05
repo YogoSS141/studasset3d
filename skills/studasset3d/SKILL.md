@@ -57,9 +57,11 @@ When changing the Studio inspector, follow the [inspector verification procedure
 
 For maintenance, use the [skill checks](references/skill-checks.md) to verify the setup questions, repair scope, and fallback for agents without Studio access.
 
-## Animation after building
+## Animation
 
-After finishing and verifying a new asset, show or summarize the result. If the user requested animation, follow the [animation workflow and examples](references/animation.md) as part of the task and skip the opt-in. Clarify the intended motion only when the brief leaves it open.
+For requested animation, follow the [animation workflow and examples](references/animation.md) and skip the opt-in. For animal animation, including revisions, read the [animal motion gallery](references/animal-motion-gallery.md) before choosing the idle, locomotion, transitions, and turns. Clarify the intended motion only when the brief leaves it open.
+
+After finishing and verifying a new asset, show or summarize the result.
 
 Deliver new inanimate assets, such as props and environment pieces, static by default. Skip the optional animation question for them. For newly built living assets, including plants, ask the question below if the user has left the animation choice open. A plant remains a living asset when standing still. Report the stud coverage separately from the choice to animate it.
 
