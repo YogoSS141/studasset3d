@@ -186,3 +186,25 @@ Run the README's local install from a blank project with `--agent codex --copy -
 The first install copied the scripts and guide but omitted the GLB because it was outside the skill directory. After moving it into `assets/`, a second clean install contained the GLB and both scripts. A fresh Codex session read the files from the project installation, verified the GLB checksum, assigned each script to the correct Studio mode, and kept position keys for a hop with authored translation.
 
 The installed playback checker passed on the already imported sunflower in Place5. The clip lasted 3.000 seconds with 3.000 seconds between loop events over 1,437 samples. The largest rotation step was 0.0023 radians, joint translation stayed at zero, and the planter stayed planted. Studio returned to Edit Mode in the same window. This run reused the imported model and made no place save or asset upload.
+
+## Read-only Studio asset inspector
+
+**Prompt** ? ?Inspect the selected asset in my open Studio place. Report its dimensions, pivot, collision, joints, and floor contact. Leave the asset unchanged.?
+
+Run the [asset inspector](studio-asset-inspection.md) in Edit Mode. In the existing Place5 window, it reported seven invisible colliders on `Voxel Modular Fence`, four meshes on `Voxel Tomato Stages`, and five bones on `Voxel Sunflower`. Their lowest sampled mesh bounds matched the Baseplate within the printed precision. Each returned `REVIEW` for visual contact, with zero automated issues. Readback confirmed model pivots, hierarchy, sampled properties, and selection remained unchanged during each inspector run.
+
+A native test block in contact with its support returned `PASS`. The raised copy reported `ISSUE` at `RaisedClone.Foot` with a 0.750-stud gap. A second copy embedded 0.250 stud into the support also returned `ISSUE`. A shelf above a short block returned `REVIEW`. The collision-group test found the support that interacted with the inspected block's group. A `Motor6D` missing `Part1` returned `ISSUE`, and an empty selection returned `INVALID`.
+
+Temporary fixtures and collision groups were removed, and the original selection was restored. This was an Edit Mode inspector test. It did not repeat visual stud inspection or Play Mode collision checks.
+
+A fresh read-only Codex session installed from the local package found the inspector and routed an existing-fence request to the Command Bar without new-asset setup questions. It left visual and Play Mode checks pending when Studio was unavailable.
+
+## Lower a floating asset onto a flat support
+
+**Prompt** ? ?This selected pot should stand on the Baseplate. Check the gap and fix only its vertical position.?
+
+In Place5 Edit Mode, a temporary copy of the tomato planter started 0.750 studs above the Baseplate. The read-only inspector sampled the MeshPart bounds and reported the 0.750-stud gap at all five sample points. The side view confirmed visible clearance. After the [floor placement repair](studio-floor-repair.md), the same samples measured 0.000 studs and the viewport showed the base meeting the floor. The pot kept its orientation, size, mesh, material, color, and collision settings. The original tomato model and planter pivot stayed intact.
+
+The helper rejected a stale gap, an empty selection, and a repeated move. Studio's undo history showed the Command Bar run after the successful repair. The test copy was removed and the camera and selection were restored. The place was not saved or published.
+
+A fresh Codex session using a local installation followed the placement guide and identified the helper. It chose the measured vertical repair for the flat Baseplate, routed the sloped support and uncertain mesh underside to manual inspection, and left Studio checks pending without app access.

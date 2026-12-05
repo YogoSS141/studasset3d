@@ -41,6 +41,8 @@ To work in an open Blender or Roblox Studio session, the agent needs local acces
 - [Beveled square stud normal map](skills/studasset3d/assets/stud-normal-atlas.png) and [round stud reference](skills/studasset3d/assets/stud-reference.png)
 - [Voxel animal motion guide](skills/studasset3d/references/animal-motion.md)
 - [Editable Bulldog Idle and Walk example](skills/studasset3d/assets/voxel-bulldog-animations.blend)
+- [Read-only Roblox Studio asset inspector](skills/studasset3d/references/studio-asset-inspection.md)
+- [Floor placement repair for Roblox Studio models](skills/studasset3d/references/studio-floor-repair.md)
 - [Roblox Studio animation guide](skills/studasset3d/references/studio-animation.md)
 - [Sunflower GLB and animated import walkthrough](skills/studasset3d/references/studio-animated-import.md)
 - [Verification prompts and results](skills/studasset3d/references/skill-checks.md)

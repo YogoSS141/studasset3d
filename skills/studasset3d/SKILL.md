@@ -45,6 +45,12 @@ For multi-asset briefs, use the [matched asset set workflow](references/asset-se
 2. Block the silhouette first. Check front, side, and three-quarter views before detailing. Give editable components meaningful names. If motion is requested, set pivots and moving groups before detailing, then test the requested motion.
 3. Before delivery, check the result against the voxel style and the chosen reference, when available. Measure dimensions and inspect visual seams, unintended intersections, orientation, floor contact, materials, and collision where relevant. For native Parts, distinguish shared faces from overlapping volumes. For studded assets, verify that the pattern is visible on the intended surfaces before delivery. Report the exact Studio path or editable file and any verification still pending. Keep uploads, publishing, and saves to the scope the user authorized.
 
+For Roblox Studio build verification or an existing model inspection, use the [read-only asset inspector](references/studio-asset-inspection.md). Check the visible stud finish and any required Play Mode behavior separately.
+
+For a requested vertical placement repair on a flat Studio support, follow the [floor placement workflow](references/studio-floor-repair.md).
+
+When changing the Studio inspector, follow the [inspector verification procedure](references/studio-asset-inspection.md#verify-changes-to-the-inspector).
+
 For maintenance, use the [skill checks](references/skill-checks.md) to verify the setup questions, repair scope, and fallback for agents without Studio access.
 
 ## Animation after building
