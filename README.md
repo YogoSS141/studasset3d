@@ -4,15 +4,25 @@ StudAsset3D is an Agent Skill for building and animating editable voxel pets, cr
 
 ![Voxel English Bulldog multi-view concept sheet](skills/studasset3d/assets/voxel-bulldog-concept.png)
 
-## Install with the Skills CLI
+## Installation
 
-Install [Node.js](https://nodejs.org/) 22.20 or later. Extract the release ZIP, or use a local checkout. From the project where you want to use the skill, run the following command with the path to the extracted `studasset3d` folder or the checkout. [Skills CLI installation guide](https://github.com/vercel-labs/skills#install-a-skill)
+### 1. Requirements
 
-```sh
-npx skills add "<path-to-studasset3d>" --skill studasset3d --agent codex
-```
+- [Node.js](https://nodejs.org/) 22.20 or later to run `npx`.
+- Blender or Roblox Studio, depending on where you want to build assets.
 
-Omit `--agent codex` to choose another compatible agent, or add `--global` to install across projects. When the source repository is available on GitHub, you can also pass its GitHub URL to the same command.
+### 2. Install StudAsset3D
+
+Run the command for your setup from your project folder.
+
+| Install for | Command |
+| --- | --- |
+| Current project | `npx skills@latest add YogoSS141/studasset3D` |
+| All projects | `npx skills@latest add YogoSS141/studasset3D -g` |
+| Codex only | `npx skills@latest add YogoSS141/studasset3D -a codex` |
+| Local checkout or extracted ZIP | `npx skills@latest add ./studasset3d` |
+
+Use `-a` with the name of your agent to select it directly. For a local install, replace `./studasset3d` with the path to your extracted `studasset3d` folder or checkout. [Skills CLI installation guide](https://github.com/vercel-labs/skills#install-a-skill)
 
 ## Use the skill
 
