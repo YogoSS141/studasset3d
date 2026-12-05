@@ -208,3 +208,13 @@ In Place5 Edit Mode, a temporary copy of the tomato planter started 0.750 studs 
 The helper rejected a stale gap, an empty selection, and a repeated move. Studio's undo history showed the Command Bar run after the successful repair. The test copy was removed and the camera and selection were restored. The place was not saved or published.
 
 A fresh Codex session using a local installation followed the placement guide and identified the helper. It chose the measured vertical repair for the flat Baseplate, routed the sloped support and uncertain mesh underside to manual inspection, and left Studio checks pending without app access.
+
+## Modular fence kit and seam regression
+
+**Prompt** - "Assemble the short and long fence variants. Verify that each corner joins, the gate works, and a shifted rail is reported by name."
+
+Follow the [Studio fence kit walkthrough](studio-fence-kit.md). In the recovered local Place5 session, the one-bay and two-bay straight runs passed six and eight seam checks respectively. Moving Rail 01 on a temporary copy reported a 0.250-stud gap at Post 01 and 0.250-stud overlap at Post 02. Rotating the rail 12 degrees and disabling the closed gate barrier each produced a warning. The checker left the selected kit and its descendants in place.
+
+Front and underside views showed the cloned stud finish and how the visible modules meet. On the long variant in solo Play Mode, a straight rail and the corner blocked walking, the route around the end stayed clear, and the avatar crossed the gate only after opening it. The temporary test scripts and shifted copy were removed and Studio returned to Edit Mode.
+
+The release checker verified the local install's files and links. In a temporary copy, removing the sunflower GLB caused the checker to fail with the missing asset path.

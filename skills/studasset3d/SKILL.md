@@ -41,6 +41,10 @@ For a VoxelPlesiosaurus-style comparison, read [the Studio example](references/v
 
 For multi-asset briefs, use the [matched asset set workflow](references/asset-sets.md) to finish one representative prop first and check the set together.
 
+For a Roblox Studio fence with connected sections, use the [modular kit and seam checks](references/studio-fence-kit.md).
+
+For a fence described by an XZ path, use the [grid fence assembler and seam checks](references/studio-fence-grid.md).
+
 1. Set scale, front, pivot, palette, and static or animated intent from the brief and project conventions. Check available reference views for silhouette and proportions. Preserve an existing rig, pivot, and scale when editing unless the user requests a change.
 2. Block the silhouette first. Check front, side, and three-quarter views before detailing. Give editable components meaningful names. If motion is requested, set pivots and moving groups before detailing, then test the requested motion.
 3. Before delivery, check the result against the voxel style and the chosen reference, when available. Measure dimensions and inspect visual seams, unintended intersections, orientation, floor contact, materials, and collision where relevant. For native Parts, distinguish shared faces from overlapping volumes. For studded assets, verify that the pattern is visible on the intended surfaces before delivery. Report the exact Studio path or editable file and any verification still pending. Keep uploads, publishing, and saves to the scope the user authorized.

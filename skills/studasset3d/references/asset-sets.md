@@ -41,6 +41,8 @@ All three modules use floor-centered pivots, a 0.25-stud modeling grid, and 0.75
 
 In Place5, the seven placed modules met at six seams with no geometry overlap. Square studs remained visible on the tops and vertical faces after import. The module UVs also cover the underside. In solo Play Mode, the avatar was blocked from both sides of a straight and a turned rail, and from both sides of the 90-degree joint at two diagonal angles. It also followed the open route around the ends. These tests covered walking.
 
+For short and long runs with a working gate and a read-only seam report, follow the [Studio fence kit walkthrough](studio-fence-kit.md).
+
 ## Hinged garden gate example
 
 The [editable gate](../assets/voxel-garden-gate.blend) includes two fence posts to show the fit. Rotate the gate leaf around its local Z axis to check the swing. The posts are spaced 6 studs apart, and the hinge sits 1.25 studs inward from the first post center. The leaf uses the fence palette and has square studs on all six sides.

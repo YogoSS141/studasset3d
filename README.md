@@ -43,6 +43,7 @@ To work in an open Blender or Roblox Studio session, the agent needs local acces
 - [Editable Bulldog Idle and Walk example](skills/studasset3d/assets/voxel-bulldog-animations.blend)
 - [Read-only Roblox Studio asset inspector](skills/studasset3d/references/studio-asset-inspection.md)
 - [Floor placement repair for Roblox Studio models](skills/studasset3d/references/studio-floor-repair.md)
+- [Modular fence kit and seam checks](skills/studasset3d/references/studio-fence-kit.md)
 - [Roblox Studio animation guide](skills/studasset3d/references/studio-animation.md)
 - [Sunflower GLB and animated import walkthrough](skills/studasset3d/references/studio-animated-import.md)
 - [Verification prompts and results](skills/studasset3d/references/skill-checks.md)
@@ -52,6 +53,10 @@ To work in an open Blender or Roblox Studio session, the agent needs local acces
 Open the [editable Voxel Rabbit project](skills/studasset3d/assets/voxel-rabbit-animations.blend) in Blender. Select `ARM_VoxelRabbit`, choose `AN_VoxelRabbit_Hop_loop` in the Action Editor, and play frames 1–32 at 24 fps.
 
 ![Voxel Rabbit Hop pose sheet showing the crouch, push-off, apex, front-foot landing, settle, and stud detail](docs/images/voxel-rabbit-hop-qa.png)
+
+## Check a release
+
+From the repo root, run `python tools/check_skill_package.py --install` to check internal links and verify a clean Codex installation. The installation check compares the installed files with the source and needs Node.js and Skills CLI. Omit `--install` to check the links only.
 
 ## License
 
