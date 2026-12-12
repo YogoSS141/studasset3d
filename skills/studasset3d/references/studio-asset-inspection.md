@@ -6,6 +6,22 @@ Use this check for an existing model or after a build. The [inspector script](..
 2. Paste the script into the Command Bar and run it. Read the `STUDASSET3D_INSPECT` lines in Output. Confirm the model path before using the measurements.
 3. Report any issue by its full instance path. Compare dimensions and pivot with the brief. Review sampled floor support and collision settings against the intended use. Inspect studs visually and test collisions in Play Mode when gameplay depends on them.
 
+## Check the selection from Codex
+
+In the intended place, enter Edit Mode and select one Model under Workspace. Ask Codex: `$studasset3d Check the selected asset in Roblox Studio.` The check needs Python 3.10 or newer and Studio's **Enable Studio as MCP server** setting. It uses the local server built into Studio. [Roblox Studio MCP setup](https://create.roblox.com/docs/studio/mcp)
+
+Run the [MCP client script](../scripts/inspect-studio-mcp.py) from the installed skill folder. It reuses the packaged structure and stud checkers.
+
+```powershell
+python scripts/inspect-studio-mcp.py
+python scripts/inspect-studio-mcp.py --studio "My Place.rbxl" --kind inanimate
+```
+
+- Use `--studio` with the exact name or ID when several Studio instances are connected. The command asks for a single valid selection in Edit Mode.
+- The command checks structure, sampled support, and joint endpoints. For studs it reads `StudAsset3DKind` from the model. Use `--kind` only when the asset type is known and the attribute needs an override. This option is temporary. Animals still need declared upper faces for precise checks, as described in the [stud checker](studio-stud-checker.md). If the stud rule is unknown, the structural report remains available and the stud check needs review.
+- The result names the model and reports measured findings. Studio draws temporary stud markers and frames the first measured stud defect when a camera and markers are available. The command preserves the selection and asset geometry. Use the viewport to confirm native studs and mesh details, and Play Mode for motion or avatar traversal.
+- If the local connection fails, run the Command Bar checks above in the intended window and report which steps you could verify.
+
 ## Read the output
 
 - `MODEL` and `COUNTS` report dimensions, pivot height above the visible base, and counts for parts, meshes, anchored parts, collidable parts, invisible colliders, and rig components. Reported bounds include hidden parts. Invisible collider parts still count for collision.

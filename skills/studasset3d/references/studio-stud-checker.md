@@ -32,6 +32,19 @@ if markers and markers:GetAttribute("StudAsset3DChecker") == true then
 end
 ```
 
+## Preview and apply from Codex
+
+Use the same local connection as the [MCP inspection](studio-asset-inspection.md#check-the-selection-from-codex). Select one Workspace model in Edit Mode and ask `$studasset3d Preview the stud repair on my selected model.` The model needs the authored grid declarations described above. Studio frames the first proposed change. Green boxes show added studs and orange boxes show adjusted studs.
+
+Run the [MCP client](../scripts/inspect-studio-mcp.py) from the skill directory. Replace the quoted placeholder with the preview ID returned by the first command when the user asks to apply those changes. If several Studio windows are connected, use the same exact `--studio` title or ID for both commands.
+
+```powershell
+python scripts/inspect-studio-mcp.py --preview-stud-repair
+python scripts/inspect-studio-mcp.py --apply-stud-repair "<preview-id>"
+```
+
+A newer preview replaces the previous one in that Studio window. Apply checks that the same model and proposed changes are still present and that the target slots are clear. A changed selection, plan, or obstruction requires a fresh preview. Apply rechecks the repaired grids. Use one Studio **Undo** to revert the MCP Apply action. If the connection times out during Apply, inspect the selection to check what happened before repeating the command.
+
 ## Repair an authored grid in Asset QA
 
 Use the [Studio panel setup](studio-qa-arena.md#run-the-arena-checks-from-a-studio-panel) with the stud checker dependency. Select one model under `Workspace` in Edit Mode, then click **Inspect Selected Studs**. Click a finding to frame the missing slot or the measured defect. The selection stays on the model so you can preview and apply from the same inspection.

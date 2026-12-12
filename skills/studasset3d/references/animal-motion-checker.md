@@ -2,6 +2,22 @@
 
 Use [the motion checker module](../scripts/check-animal-motion.luau) to measure planted-foot drift and the timing of head-to-tail turns. Wire the checker into the same Play Mode context that drives the rig. It samples the visible pose and identifies the body part, elapsed time, and world position of each issue.
 
+## Check the selected clip from Codex
+
+Open the intended place in Edit Mode with Studio MCP enabled. Select an editable `KeyframeSequence` under the animal's Model in Workspace, or select the Model and use the exact clip name. The rig needs a `PrimaryPart` and internal Motor6Ds connecting the contact parts to that root. Run this from the installed skill folder with Python 3.10 or later.
+
+~~~powershell
+python scripts/inspect-studio-mcp.py --studio "<Studio title>" --check-motion
+python scripts/inspect-studio-mcp.py --studio "<Studio title>" --check-motion --clip "Turn Left" --max-slide 0.10
+~~~
+
+- Give each contact part a unique name. In the clip, add a `StudAsset3DPlant` keyframe marker when that foot lands and a `StudAsset3DLift` marker when it leaves. Set each marker's value to the exact foot part name. The foot is checked from the plant frame until just before the lift frame. Add both markers for every interval. Set a Vector3 attribute named `StudAsset3DSoleOffset` on the foot if the center of its bottom face is the wrong contact point.
+- Use a clip of at most 8 seconds with a zero-time keyframe. For a baked turn or translation, set the clip's Boolean attribute `StudAsset3DRootMotion` to true and author the root poses as offsets relative to the animal's starting frame in Studio. The checker keeps the root stationary when the attribute is absent.
+- The command starts a local Studio playtest, uses a temporary copy of the rig, and returns to Edit Mode. It uses the skill's linear editable-clip sampler. For clips driven by a live controller or animation blending, use the runtime workflow below.
+- Report the named foot, clip time of the first threshold crossing, distance at that time, and peak slide across the measured windows. Horizontal slide defaults to a tolerance of 0.10 studs. Vertical movement is measured against the first planted sample with a tolerance of 0.10 studs. The result reports the number of samples and checked windows. Missing contact data gets an invalid result. Studio marks up to 12 findings, labels the first one, and frames it in the viewport.
+
+For a regression check, run a turn with steady contact, then repeat it on a copy of the clip with one foot shifted horizontally beyond the tolerance while planted. Keep the contact markers identical. Verify the normal clip passes and the changed clip reports that foot. Choose a clean clip again to clear the marks.
+
 ## Measure a clip or route
 
 1. Add the source as a temporary ModuleScript called `MotionCheck` in ReplicatedStorage. Start Play Mode and call it from the client for a locally animated rig, or from the relevant simulation context for a rig driven there.

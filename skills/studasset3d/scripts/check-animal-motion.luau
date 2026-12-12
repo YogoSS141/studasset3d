@@ -45,15 +45,17 @@ function MotionCheck.new(rig, settings)
     local currentTurn, lastTime, previousTurnPose
     local turnTimings = {}
     local checkedContacts, sampleCount = 0, 0
+    local peakSlide, peakLift = 0, 0
     local finished = false
 
-    local function issue(code, probe, time, position, detail)
+    local function issue(code, probe, time, position, detail, studs)
         issues[#issues + 1] = {
             code = code,
             bodyPart = probe.name or probe.part.Name,
             time = time,
             position = position,
             detail = detail,
+            studs = studs,
         }
     end
 
@@ -74,13 +76,14 @@ function MotionCheck.new(rig, settings)
             local difference = point - anchor.point
             local slide = Vector3.new(difference.X, 0, difference.Z).Magnitude
             local lift = math.abs(probe.groundY and point.Y - probe.groundY or difference.Y)
+            peakSlide, peakLift = math.max(peakSlide, slide), math.max(peakLift, lift)
             if not anchor.slide and slide > maxSlide then
                 anchor.slide = true
-                issue("foot_slide", probe, time, point, string.format("slid %.2f studs", slide))
+                issue("foot_slide", probe, time, point, string.format("slid %.2f studs", slide), slide)
             end
             if not anchor.lift and lift > maxLift then
                 anchor.lift = true
-                issue("foot_height", probe, time, point, string.format("vertical gap %.2f studs", lift))
+                issue("foot_height", probe, time, point, string.format("vertical gap %.2f studs", lift), lift)
             end
         end
     end
@@ -176,7 +179,8 @@ function MotionCheck.new(rig, settings)
         assert(lastTime, "Sample the moving rig before finishing")
         if currentTurn then closeTurn(lastTime) end
         finished = true
-        return {issues = issues, contactWindows = checkedContacts, turns = #turnTimings, turnTimings = turnTimings, samples = sampleCount}
+        return {issues = issues, contactWindows = checkedContacts, turns = #turnTimings, turnTimings = turnTimings,
+            samples = sampleCount, peakSlide = peakSlide, peakLift = peakLift}
     end
 
     return check

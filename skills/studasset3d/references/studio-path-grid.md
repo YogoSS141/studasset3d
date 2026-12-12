@@ -67,6 +67,21 @@ Call `previewPathGrid(spec, "apply")` with the same spec. Give the output a uniq
 
 The assembled modules preserve the templates' collision settings, transparency, materials, studs, textures, and decorative descendants. Use Archivable templates and descendants, anchor every Part, and set the walk surface to collide. Assembly accepts static templates free of scripts, joints, and constraints. Studio's Undo command removes the assembled path in one step. [Roblox ChangeHistoryService](https://create.roblox.com/docs/reference/engine/classes/ChangeHistoryService)
 
+## Check a placed path from Codex
+
+In Studio Edit Mode, select the assembled path Model, then ask `$studasset3d Check the selected path in Roblox Studio.` This uses the [Studio MCP connection](studio-asset-inspection.md#check-the-selection-from-codex) and reads the live deck positions. Select the entire assembled grid path with its numbered `PathModule` children. Existing grid paths work from their module order and pivots. New assemblies also store their original `PathCell` positions so the checker can tell which direction each seam should face after a module moves.
+
+Run the [MCP client](../scripts/inspect-studio-mcp.py) from the skill folder. Set `--studio` if several places are connected.
+
+```powershell
+python scripts/inspect-studio-mcp.py --check-path
+python scripts/inspect-studio-mcp.py --check-path --clearance-height 7
+```
+
+Green bars mark matching seams. Red bars mark gaps, overlaps, lateral offsets, or height differences. The default overhead check allows 6 studs above each deck and uses the Default collision group. A red `headroom` finding identifies the lowest blocking part for each affected module and reports the approximate space available there. The camera frames the first finding when markers are available. A deck that loses anchoring or collision also gets a finding. Correct the target and run the same check again.
+
+This check covers assembled grid paths with upright, grid-aligned block decks. For ramps or stairs, use the [graded walkway workflow](studio-graded-walkway.md). The overhead query uses part bounding boxes. Check Terrain overhangs and actual avatar movement in Play Mode. [Roblox spatial query documentation](https://create.roblox.com/docs/reference/engine/classes/WorldRoot#GetPartBoundsInBox)
+
 ## Add Studio toolbar buttons
 
 Add two ModuleScripts as children of the local plugin Script. Name them `PreviewPathGrid` and `CreatePathGridToolbar` and give them the source of the [path helper](../scripts/preview-path-grid.luau) and [toolbar helper](../scripts/create-path-grid-toolbar.luau). In the plugin Script, define `spec` using the route example above and register the buttons. The toolbar starts its own Undo recording when placing the route. [Roblox Studio plugins](https://create.roblox.com/docs/studio/plugins)

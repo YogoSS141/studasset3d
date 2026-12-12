@@ -45,6 +45,16 @@ local function isBlock(part)
         and part:FindFirstChildWhichIsA("DataModelMesh") == nil
 end
 
+local function clearMarkers()
+    local coreGui = game:GetService("CoreGui")
+    local previous = coreGui:FindFirstChild(markerName)
+    if previous then
+        assert(previous:GetAttribute("StudAsset3DChecker") == true, "a CoreGui object already uses the marker name")
+        previous:Destroy()
+    end
+    return coreGui
+end
+
 local function inspect(model, config)
     config = config or {}
     local report = {status = "INVALID", issues = 0, reviews = 0, faces = 0, markers = 0, findings = {}, grids = {}}
@@ -98,6 +108,7 @@ local function inspect(model, config)
 
     local kind = config.kind or model:GetAttribute("StudAsset3DKind")
     if kind ~= "inanimate" and kind ~= "plant" and kind ~= "animal" then
+        if config.showMarkers then pcall(clearMarkers) end
         return finish("INVALID", 'Declare StudAsset3DKind as "inanimate", "plant", or "animal".')
     end
     output(string.format('%sMODEL path=%q kind=%s', prefix, model:GetFullName(), kind))
@@ -352,13 +363,7 @@ local function inspect(model, config)
     if config.showMarkers ~= nil then
         local markerFolder
         local markersAvailable, markerError = pcall(function()
-            local coreGui = game:GetService("CoreGui")
-            local previous = coreGui:FindFirstChild(markerName)
-            if previous and previous:GetAttribute("StudAsset3DChecker") == true then
-                previous:Destroy()
-            elseif previous then
-                error("a CoreGui object already uses the marker name")
-            end
+            local coreGui = clearMarkers()
             if not config.showMarkers or #pendingMarkers == 0 then
                 return
             end
@@ -436,6 +441,29 @@ local function sameStyle(first, second)
         if first[property] ~= second[property] then return false end
     end
     return true
+end
+
+-- Use JSON-compatible values to compare a preview across independent MCP calls.
+local function repairSnapshot(operation)
+    local style = {}
+    for _, property in copiedProperties do
+        local value = operation.style[property]
+        if typeof(value) == "Color3" then
+            value = {value.R, value.G, value.B}
+        elseif typeof(value) == "PhysicalProperties" then
+            value = {value.Density, value.Friction, value.Elasticity, value.FrictionWeight,
+                value.ElasticityWeight, value.AcousticAbsorption}
+        elseif typeof(value) == "EnumItem" then
+            value = tostring(value)
+        end
+        table.insert(style, if value == nil then {} else value)
+    end
+    local size, fromSize = operation.size, operation.fromSize
+    return game:GetService("HttpService"):JSONEncode({
+        operation.name, {operation.cframe:GetComponents()}, {size.X, size.Y, size.Z},
+        if operation.fromCFrame then {operation.fromCFrame:GetComponents()} else {},
+        if fromSize then {fromSize.X, fromSize.Y, fromSize.Z} else {}, style,
+    })
 end
 
 local function absolute(vector)
@@ -575,7 +603,7 @@ local function planRepair(model)
     return plan
 end
 
-local function applyRepair(plan)
+local function applyRepair(plan, useMcpRecording)
     local fresh = planRepair(plan.model)
     if fresh.blocked or #fresh.operations == 0 then return false, fresh.reason end
     if plan.blocked or #plan.operations ~= #fresh.operations then
@@ -600,7 +628,11 @@ local function applyRepair(plan)
 
     local history = game:GetService("ChangeHistoryService")
     local started, recording = pcall(history.TryBeginRecording, history, "StudAsset3DRepairStuds", "Repair Authored Studs")
-    if not started or not recording then return false, "Studio could not start an Undo recording." end
+    local ownsRecording = started and recording ~= nil
+    -- Studio MCP can already be recording the entire tool call as one Undo action.
+    if not ownsRecording and not (useMcpRecording and history:IsRecordingInProgress()) then
+        return false, "Studio could not start an Undo recording."
+    end
 
     local created = {}
     local ok, result = pcall(function()
@@ -633,14 +665,14 @@ local function applyRepair(plan)
         for _, facesToCheck in fresh.touched do
             assert(next(facesToCheck) == nil, "A repaired grid was no longer checkable.")
         end
-        history:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
+        if ownsRecording then history:FinishRecording(recording, Enum.FinishRecordingOperation.Commit) end
         return report
     end)
     if ok then return true, result end
 
-    local cancelled = pcall(history.FinishRecording, history, recording, Enum.FinishRecordingOperation.Cancel)
+    local cancelled = ownsRecording and pcall(history.FinishRecording, history, recording, Enum.FinishRecordingOperation.Cancel)
     if not cancelled then
-        -- Cancel normally reverts the recording. Restore the geometry if Studio rejects cancellation.
+        -- Restore the edits when MCP owns the recording or Studio rejects cancellation.
         for _, operation in fresh.operations do
             if operation.part then
                 operation.part.Size = operation.fromSize
@@ -652,9 +684,14 @@ local function applyRepair(plan)
     return false, "Studio could not complete the repair. " .. tostring(result)
 end
 
-if typeof(script) == "Instance" and script:IsA("ModuleScript") then
-    return {inspect = inspect, planRepair = planRepair, applyRepair = applyRepair}
+local suppliedConfig = ...
+if suppliedConfig == "module" or (typeof(script) == "Instance" and script:IsA("ModuleScript")) then
+    return {
+        inspect = inspect, planRepair = planRepair, applyRepair = applyRepair,
+        repairSnapshot = repairSnapshot, clearMarkers = clearMarkers,
+    }
 end
 
 local selected = game:GetService("Selection"):Get()
-return inspect(if #selected == 1 then selected[1] else nil, commandBarConfig)
+return inspect(if #selected == 1 then selected[1] else nil,
+    if type(suppliedConfig) == "table" then suppliedConfig else commandBarConfig)

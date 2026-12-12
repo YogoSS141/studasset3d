@@ -138,6 +138,34 @@ local function describe(box)
     return CFrame.new((box.lo + box.hi) / 2), box.hi - box.lo
 end
 
+local function inspectSeam(a, b, step)
+    local alongX = math.abs(step.X) >= math.abs(step.Z)
+    local positive = (if alongX then step.X else step.Z) > 0
+    local before, after = positive and a or b, positive and b or a
+    local gap = alongX and after.lo.X - before.hi.X or after.lo.Z - before.hi.Z
+    local shared = overlapSize(a, b)
+    local width = alongX and shared.Z or shared.X
+    local aSize, bSize = a.hi - a.lo, b.hi - b.lo
+    local requiredWidth = alongX and math.min(aSize.Z, bSize.Z) or math.min(aSize.X, bSize.X)
+    local heightDifference = math.abs(a.hi.Y - b.hi.Y)
+    local x = if alongX then (before.hi.X + after.lo.X) / 2 else (math.max(a.lo.X, b.lo.X) + math.min(a.hi.X, b.hi.X)) / 2
+    local z = if alongX then (math.max(a.lo.Z, b.lo.Z) + math.min(a.hi.Z, b.hi.Z)) / 2 else (before.hi.Z + after.lo.Z) / 2
+    local frame = CFrame.new(x, math.max(a.hi.Y, b.hi.Y) + 0.07, z)
+    local band = math.min(requiredWidth, 1.5)
+    local size = alongX and Vector3.new(0.18, 0.08, band) or Vector3.new(band, 0.08, 0.18)
+    local code, detail, distance
+    if gap > tolerance then
+        code, detail, distance = "seam_gap", "has a gap to ", gap
+    elseif gap < -tolerance then
+        code, detail, distance = "seam_overlap", "extends past the joining edge of ", -gap
+    elseif width < requiredWidth - tolerance or width <= 0 then
+        code, detail, distance = "seam_offset", "does not align across the full seam with ", requiredWidth - width
+    elseif heightDifference > tolerance then
+        code, detail, distance = "seam_height", "has a deck height mismatch with ", heightDifference
+    end
+    return frame, size, code, detail, distance
+end
+
 local function makeInert(part)
     part.Anchored = true
     part.CanCollide = false
@@ -159,7 +187,7 @@ local function stripInteractions(container)
     end
 end
 
-local function drawMarker(anchor, label, frame, size, color, transparency)
+local function drawMarker(anchor, label, frame, size, color, transparency, parent)
     local marker = Instance.new("BoxHandleAdornment")
     marker.Name = label
     marker.Adornee = anchor
@@ -169,7 +197,8 @@ local function drawMarker(anchor, label, frame, size, color, transparency)
     marker.Transparency = transparency
     marker.AlwaysOnTop = true
     marker.ZIndex = color == red and 2 or 1
-    marker.Parent = anchor
+    marker.Archivable = false
+    marker.Parent = parent or anchor
 end
 
 local function assembleLayout(spec, kit, nodes, floorY, baseY, overlap, applying)
@@ -214,6 +243,7 @@ local function assembleLayout(spec, kit, nodes, floorY, baseY, overlap, applying
         clone.Parent = kit
         clone:PivotTo(CFrame.new(center) * CFrame.Angles(0, yaw, 0))
         clone:SetAttribute("PathModule", index)
+        clone:SetAttribute("PathCell", point)
         clone:SetAttribute("PathKind", kind)
         local deck = clone:IsA("Part") and clone or clone:FindFirstChild("WalkSurface")
         local geometry, envelope = {}, nil
@@ -227,7 +257,7 @@ local function assembleLayout(spec, kit, nodes, floorY, baseY, overlap, applying
                 envelope = envelope and {lo = envelope.lo:Min(box.lo), hi = envelope.hi:Max(box.hi)} or box
             end
         end
-        modules[index] = {label = label, index = index, center = center, deck = bounds(deck), clone = clone,
+        modules[index] = {label = label, index = index, deck = bounds(deck), clone = clone,
             geometry = geometry, envelope = envelope}
     end
 
@@ -290,31 +320,9 @@ local function assembleLayout(spec, kit, nodes, floorY, baseY, overlap, applying
 
     for index = 1, #modules - 1 do
         local first, second = modules[index], modules[index + 1]
-        local a, b = first.deck, second.deck
         local step = nodes[index + 1] - nodes[index]
-        local alongX = step.X ~= 0
-        local positive = step.X + step.Y > 0
-        local before, after = positive and a or b, positive and b or a
-        local gap = alongX and after.lo.X - before.hi.X or after.lo.Z - before.hi.Z
-        local shared = overlapSize(a, b)
-        local width = alongX and shared.Z or shared.X
-        local aSize, bSize = a.hi - a.lo, b.hi - b.lo
-        local requiredWidth = alongX and math.min(aSize.Z, bSize.Z) or math.min(aSize.X, bSize.X)
-        local heightDifference = math.abs(a.hi.Y - b.hi.Y)
-        local midpoint = (first.center + second.center) / 2
-        local markerFrame = CFrame.new(midpoint.X, math.max(a.hi.Y, b.hi.Y) + 0.07, midpoint.Z)
-        local band = math.min(requiredWidth, 1.5)
-        local markerSize = alongX and Vector3.new(0.18, 0.08, band) or Vector3.new(band, 0.08, 0.18)
-        local code, detail, distance
-        if gap > tolerance then
-            code, detail, distance = "seam_gap", "has a gap to ", gap
-        elseif gap < -tolerance then
-            code, detail, distance = "seam_overlap", "extends past the joining edge of ", -gap
-        elseif width < requiredWidth - tolerance or width <= 0 then
-            code, detail, distance = "seam_offset", "does not align across the full seam with ", requiredWidth - width
-        elseif heightDifference > tolerance then
-            code, detail, distance = "seam_height", "has a deck height mismatch with ", heightDifference
-        end
+        local markerFrame, markerSize, code, detail, distance =
+            inspectSeam(first.deck, second.deck, Vector3.new(step.X, 0, step.Y))
         if code then
             report(code, first, markerFrame, markerSize,
                 detail .. second.label .. string.format(" (%.3f studs)", distance),
@@ -362,8 +370,148 @@ local function assembleLayout(spec, kit, nodes, floorY, baseY, overlap, applying
     return issues
 end
 
-local function previewPathGrid(spec, mode)
+local function inspectPlacedPath(model, clearanceHeight)
+    local name = "StudAsset3DPlacedPathMarkers"
+    local core = game:GetService("CoreGui")
+    local previous = core:FindFirstChild(name)
+    local owned = previous and previous:IsA("Folder") and previous:GetAttribute("StudAsset3DPlacedPath") == true
+    if owned then previous:Destroy() end
+    local function invalid(reason)
+        return {status = "INVALID", reason = reason}
+    end
+    if typeof(model) ~= "Instance" or not model:IsA("Model") or not model:IsDescendantOf(workspace) then
+        return invalid("Select one assembled grid path Model under Workspace.")
+    end
+    local count = model:GetAttribute("ModuleCount")
+    if model:GetAttribute(previewMarker) or not integer(count) or count < 2 or count > maxModules then
+        return invalid("Select an assembled grid path with 2 to 64 numbered modules.")
+    end
+    clearanceHeight = clearanceHeight or 6
+    if not finite(clearanceHeight) or clearanceHeight < 1 or clearanceHeight > 30 then
+        return invalid("Use a clearance height from 1 to 30 studs.")
+    end
+
+    local modules = {}
+    for _, child in model:GetChildren() do
+        local index = child:GetAttribute("PathModule")
+        if index == nil then continue end
+        if not integer(index) or index < 1 or index > count or modules[index] then
+            return invalid("The path has an invalid or duplicate PathModule index at " .. child:GetFullName() .. ".")
+        end
+        local surface = child
+        if child:IsA("Model") then
+            surface = nil
+            for _, item in child:GetChildren() do
+                if item.Name ~= "WalkSurface" then continue end
+                if surface then return invalid("Module " .. index .. " has more than one WalkSurface.") end
+                surface = item
+            end
+        end
+        if not isBlock(surface) or surface.CFrame.UpVector.Y <= 0.999999
+            or math.max(math.abs(surface.CFrame.RightVector.X), math.abs(surface.CFrame.RightVector.Z)) <= 0.999999 then
+            return invalid("Module " .. index .. " needs an upright, grid-aligned block WalkSurface.")
+        end
+        modules[index] = {item = child, surface = surface, box = bounds(surface)}
+    end
+    for index = 1, count do
+        if not modules[index] then return invalid("The path is missing module " .. index .. ".") end
+    end
+
+    local overlay
+    if not previous or owned then
+        overlay = Instance.new("Folder")
+        overlay.Name = name
+        overlay.Archivable = false
+        overlay:SetAttribute("StudAsset3DPlacedPath", true)
+    end
+    local function mark(module, label, frame, size, color)
+        if overlay then drawMarker(module.surface, label, frame, size, color, 0.26, overlay) end
+    end
+
+    local findings = {}
+    local function report(code, index, position, detail)
+        local finding = detail or {}
+        finding.code, finding.module, finding.path = code, index, modules[index].surface:GetFullName()
+        finding.position = {position.X, position.Y, position.Z}
+        table.insert(findings, finding)
+    end
+
+    local grid = model:GetPivot()
+    local gridX, gridZ = model:GetAttribute("PathGridX"), model:GetAttribute("PathGridZ")
+    local hasGrid = typeof(gridX) == "Vector3" and typeof(gridZ) == "Vector3"
+    for index = 1, count - 1 do
+        local first, second = modules[index], modules[index + 1]
+        local firstCell, secondCell = first.item:GetAttribute("PathCell"), second.item:GetAttribute("PathCell")
+        local step = second.item:GetPivot().Position - first.item:GetPivot().Position
+        if hasGrid and typeof(firstCell) == "Vector2" and typeof(secondCell) == "Vector2" then
+            local delta = secondCell - firstCell
+            if (math.abs(delta.X) + math.abs(delta.Y)) ~= 1 then
+                if overlay then overlay:Destroy() end
+                return invalid("The stored grid cells for modules " .. index .. " and " .. (index + 1) .. " are not adjacent.")
+            end
+            step = grid:VectorToWorldSpace(gridX * delta.X + gridZ * delta.Y)
+        end
+        local frame, size, code, _, distance = inspectSeam(first.box, second.box, step)
+        if math.max(math.abs(step.X), math.abs(step.Z)) <= tolerance then
+            code, distance = "seam_direction", nil
+        end
+        if code then report(code, index, frame.Position, {nextModule = index + 1, distance = distance}) end
+        mark(first, string.format("Seam %02d %s", index, code or "connected"), frame, size, code and red or green)
+    end
+
+    local overlap = OverlapParams.new()
+    overlap.FilterType = Enum.RaycastFilterType.Exclude
+    overlap.RespectCanCollide = true
+    for index, module in ipairs(modules) do
+        local surface, box = module.surface, module.box
+        local center = Vector3.new(surface.Position.X, box.hi.Y, surface.Position.Z)
+        local width, depth = box.hi.X - box.lo.X, box.hi.Z - box.lo.Z
+        if not surface.Anchored or not surface.CanCollide then
+            report("walk_surface", index, center)
+            mark(module, "Non-walkable deck", CFrame.new(center), Vector3.new(width, 0.08, depth), red)
+        end
+        overlap.FilterDescendantsInstances = {surface, workspace.Terrain}
+        local frame = CFrame.new(center + Vector3.yAxis * clearanceHeight / 2)
+        local size = Vector3.new(math.max(width - 2 * tolerance, width / 2),
+            clearanceHeight - 2 * tolerance, math.max(depth - 2 * tolerance, depth / 2))
+        local lowest, lowestGap, lowestPath
+        for _, blocker in workspace:GetPartBoundsInBox(frame, size, overlap) do
+            local gap = math.max(0, bounds(blocker).lo.Y - center.Y)
+            local path = blocker:GetFullName()
+            if not lowest or gap < lowestGap or (gap == lowestGap and path < lowestPath) then
+                lowest, lowestGap, lowestPath = blocker, gap, path
+            end
+        end
+        if lowest then
+            local at = Vector3.new(math.clamp(lowest.Position.X, box.lo.X, box.hi.X), center.Y + lowestGap,
+                math.clamp(lowest.Position.Z, box.lo.Z, box.hi.Z))
+            report("headroom", index, at, {blocker = lowestPath, available = lowestGap, required = clearanceHeight})
+            mark(module, "Low clearance: " .. lowest.Name, lowest.CFrame, lowest.Size, red)
+        end
+    end
+
+    local markerCount = 0
+    if overlay then
+        overlay.Parent = core
+        markerCount = #overlay:GetChildren()
+    end
+    local first, camera = findings[1], workspace.CurrentCamera
+    local focused = first ~= nil and camera ~= nil and markerCount > 0
+    if focused then
+        local position = Vector3.new(table.unpack(first.position))
+        camera.CFrame = CFrame.lookAt(position + Vector3.new(4, 4, 7), position)
+        camera.Focus = CFrame.new(position)
+    end
+    return {
+        status = if #findings > 0 then "ISSUE" else "PASS",
+        model = model:GetFullName(), modules = count, seams = count - 1, clearanceHeight = clearanceHeight,
+        findings = findings, markers = markerCount, focused = focused,
+    }
+end
+
+local function previewPathGrid(spec, mode, clearanceHeight)
     assert(game:GetService("RunService"):IsEdit(), "Use the path helper in Studio Edit Mode")
+    if mode == "inspectPlaced" then return inspectPlacedPath(spec, clearanceHeight) end
     assert(mode == nil or mode == "preview" or mode == "apply" or mode == "clearPreview",
         "Use preview, apply, or clearPreview")
     assert(typeof(spec) == "table" or (spec == nil and mode == "clearPreview"),
@@ -415,6 +563,10 @@ local function previewPathGrid(spec, mode)
             error("A Workspace child already uses the path name " .. pathName, 2)
         end
         kit.Name = pathName
+        local grid = kit:GetPivot()
+        kit.WorldPivot = grid
+        kit:SetAttribute("PathGridX", grid:VectorToObjectSpace(Vector3.xAxis))
+        kit:SetAttribute("PathGridZ", grid:VectorToObjectSpace(Vector3.zAxis))
         local history = game:GetService("ChangeHistoryService")
         local started, recording = pcall(history.TryBeginRecording, history,
             "StudAsset3DPathAssembly", "Assemble Footpath")

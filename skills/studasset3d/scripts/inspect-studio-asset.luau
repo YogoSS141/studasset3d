@@ -8,10 +8,14 @@ local report = {
     reviews = 0,
     counts = {parts = 0, visible = 0, meshParts = 0, anchored = 0, collidable = 0, transparentCollidable = 0, joints = 0, bones = 0},
     support = {},
+    findings = {},
 }
 
 local function log(category, status, details)
     print(prefix .. category .. " status=" .. status .. " " .. details)
+    if (status == "ISSUE" or status == "REVIEW") and #report.findings < 24 then
+        table.insert(report.findings, {category = category, status = status, detail = details})
+    end
     if status == "ISSUE" then
         report.issues += 1
     elseif status == "REVIEW" then

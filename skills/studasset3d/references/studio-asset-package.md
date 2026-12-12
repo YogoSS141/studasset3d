@@ -2,6 +2,22 @@
 
 Use a native `.rbxm` model file for a studded prop, an animal with editable keyframes, or a modular kit with attachment points. The [asset package module](../scripts/package-studio-asset.luau) copies a model and records a fingerprint for checking the imported version. The source model stays in its original hierarchy.
 
+## Preview and export from Codex
+
+In Roblox Studio Edit Mode, select one complete Model under Workspace and use the [local MCP connection](studio-asset-inspection.md#check-the-selection-from-codex). Ask `$studasset3d Preview a package of the selected asset.` The preview names the model, suggests an `.rbxm` filename, and counts parts, joints, attachments, editable clips, and keyframes. Review any issues and hosted asset references before requesting the export.
+
+Run the [MCP client](../scripts/inspect-studio-mcp.py) from the skill directory. Replace the quoted placeholders with the preview ID and the new file's path in an existing local directory.
+
+```powershell
+python scripts/inspect-studio-mcp.py --preview-package
+python scripts/inspect-studio-mcp.py --export-package "<preview-id>" --output "C:/My Exports/My Asset.rbxm"
+```
+
+- If several Studio windows are connected, pass the same exact `--studio` name or ID for both commands.
+- Use `--allow-hosted` on the preview only after reviewing the hosted entries and deciding to keep their Roblox asset links. Those entries still require access in the destination place.
+- Export rechecks that the same model, placement, and package contents match the preview. Studio serializes a detached copy and reimports it for verification before the client writes the verified bytes. Choose a new filename if the destination exists.
+- Use **Import and verify** below to test the saved file in a destination place and check playback or modular fit where relevant.
+
 ## Prepare and export
 
 1. In Edit Mode, put the module source in a ModuleScript called **AssetPackage** in ServerStorage. Select the complete source Model in Explorer. Include the rig and its KeyframeSequences together, or every kit module and its connection attachments under the same Model.
