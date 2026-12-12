@@ -43,7 +43,7 @@ For multi-asset briefs, use the [matched asset set workflow](references/asset-se
 
 For a Roblox Studio fence with connected sections, use the [modular kit and seam checks](references/studio-fence-kit.md).
 
-For a fence described by an XZ path, use the [grid fence assembler and seam checks](references/studio-fence-grid.md).
+For a fence described by an XZ path, preview the layout, check blocked bays or gate swings, and assemble it with the [grid fence workflow](references/studio-fence-grid.md). For outdoor walkway modules, use the [footpath preview](references/studio-path-grid.md) to inspect the seams and level support before placement.
 
 1. Set scale, front, pivot, palette, and static or animated intent from the brief and project conventions. Check available reference views for silhouette and proportions. Preserve an existing rig, pivot, and scale when editing unless the user requests a change.
 2. Block the silhouette first. Check front, side, and three-quarter views before detailing. Give editable components meaningful names. If motion is requested, set pivots and moving groups before detailing, then test the requested motion.
@@ -59,7 +59,7 @@ For maintenance, use the [skill checks](references/skill-checks.md) to verify th
 
 ## Animation
 
-For requested animation, follow the [animation workflow and examples](references/animation.md) and skip the opt-in. For animal animation, including revisions, read the [animal motion gallery](references/animal-motion-gallery.md) before choosing the idle, locomotion, transitions, and turns. Clarify the intended motion only when the brief leaves it open.
+For requested animation, follow the [animation workflow and examples](references/animation.md) and skip the opt-in. For animal animation, including revisions, read the [animal motion gallery](references/animal-motion-gallery.md) before choosing the idle, locomotion, transitions, and turns. Clarify the intended motion only when the brief leaves it open. For a compatible Studio rig, use the [reusable animal motion templates](references/animal-motion-templates.md) to start a walk, hop, sideways gait, or segmented motion. Use the [Play Mode motion checker](references/animal-motion-checker.md) for planted contacts and head-to-tail turn timing. For an unrigged grouped rabbit or crab, use the [Studio animal rig builder](references/studio-animal-rig.md) to preview and adjust joints before creating an editable Motor6D rig. For a moving destination on level ground, use the [animal motion controller](references/studio-animal-motion-controller.md).
 
 After finishing and verifying a new asset, show or summarize the result.
 

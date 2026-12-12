@@ -44,8 +44,12 @@ To work in an open Blender or Roblox Studio session, the agent needs local acces
 - [Read-only Roblox Studio asset inspector](skills/studasset3d/references/studio-asset-inspection.md)
 - [Floor placement repair for Roblox Studio models](skills/studasset3d/references/studio-floor-repair.md)
 - [Modular fence kit and seam checks](skills/studasset3d/references/studio-fence-kit.md)
+- [Preview and assemble a grid fence in Studio](skills/studasset3d/references/studio-fence-grid.md)
+- [Preview a modular footpath in Studio](skills/studasset3d/references/studio-path-grid.md)
 - [Roblox Studio animation guide](skills/studasset3d/references/studio-animation.md)
 - [Animal motion gallery and guide](skills/studasset3d/references/animal-motion-gallery.md)
+- [Reusable animal motion templates](skills/studasset3d/references/animal-motion-templates.md) and [Play Mode motion checker](skills/studasset3d/references/animal-motion-checker.md)
+- [Build a voxel animal rig](skills/studasset3d/references/studio-animal-rig.md) and [drive it toward a point](skills/studasset3d/references/studio-animal-motion-controller.md)
 - [Sunflower GLB and animated import walkthrough](skills/studasset3d/references/studio-animated-import.md)
 - [Verification prompts and results](skills/studasset3d/references/skill-checks.md)
 

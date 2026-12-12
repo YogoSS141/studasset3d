@@ -1,0 +1,382 @@
+-- Load this helper in Studio Edit Mode, then call previewPathGrid(spec).
+local previewName = "__StudAsset3DPathPreview"
+local previewMarker = "StudAsset3DPathPreview"
+local maxModules = 64
+local tolerance = 0.01
+local red = Color3.fromRGB(255, 52, 52)
+local green = Color3.fromRGB(99, 231, 154)
+
+local function finite(value)
+    return typeof(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function integer(value)
+    return finite(value) and value % 1 == 0
+end
+
+local function expandPath(path)
+    assert(typeof(path) == "table" and #path >= 2 and #path <= maxModules,
+        "Supply an ordered array of 2 to 64 waypoints")
+    for index in pairs(path) do
+        assert(integer(index) and index >= 1 and index <= #path, "Supply an ordered array of grid waypoints")
+    end
+    for index = 1, #path do
+        local point = path[index]
+        assert(typeof(point) == "Vector2" and integer(point.X) and integer(point.Y),
+            string.format("Waypoint %d must be an integer Vector2", index))
+    end
+
+    local nodes, seen = {}, {}
+    local function add(point)
+        local key = string.format("%.0f,%.0f", point.X + 0, point.Y + 0)
+        assert(not seen[key], "Path crosses or retraces grid cell " .. key)
+        seen[key] = true
+        nodes[#nodes + 1] = point
+    end
+    add(path[1])
+    for index = 2, #path do
+        local first = path[index - 1]
+        local difference = path[index] - first
+        assert((difference.X == 0) ~= (difference.Y == 0),
+            string.format("Segment %d must be nonzero and run along X or Z", index - 1))
+        local length = math.abs(difference.X) + math.abs(difference.Y)
+        assert(#nodes + length <= maxModules, "The path exceeds 64 modules")
+        local step = difference / length
+        for offset = 1, length do
+            add(first + step * offset)
+        end
+    end
+    return nodes
+end
+
+local function isBlock(instance)
+    return typeof(instance) == "Instance" and instance:IsA("Part") and instance.Shape == Enum.PartType.Block
+end
+
+local function isContainer(instance)
+    return instance:IsA("Model") or instance:IsA("Folder")
+end
+
+local function validateTemplate(source, kind)
+    assert(typeof(source) == "Instance" and (isBlock(source) or source:IsA("Model")),
+        "Supply a block Part or Model for " .. kind)
+    assert(source.Archivable, kind .. " must be Archivable")
+    if source:IsA("Model") then
+        local surface
+        for _, child in ipairs(source:GetChildren()) do
+            if child.Name == "WalkSurface" then
+                assert(not surface, kind .. " must have exactly one direct child named WalkSurface")
+                surface = child
+            end
+        end
+        assert(isBlock(surface), kind .. " must have a direct block Part named WalkSurface")
+    end
+    for _, descendant in ipairs(source:GetDescendants()) do
+        if descendant:IsA("BasePart") then
+            assert(isBlock(descendant) and source:IsA("Model"),
+                kind .. " geometry must use block Parts inside a Model or Folder")
+            local parent = descendant.Parent
+            while parent ~= source do
+                assert(isContainer(parent) and parent.Archivable,
+                    kind .. " geometry must use Archivable Model or Folder containers")
+                parent = parent.Parent
+            end
+            assert(descendant.Archivable, descendant:GetFullName() .. " must be Archivable")
+        end
+    end
+end
+
+local function yawFor(direction)
+    return math.atan2(-direction.Y, direction.X)
+end
+
+local function turnYaw(incoming, outgoing)
+    -- The source corner connects on its local +X and +Z sides.
+    local sides = outgoing - incoming
+    if sides.X > 0 then
+        return sides.Y > 0 and 0 or math.pi / 2
+    end
+    return sides.Y > 0 and -math.pi / 2 or math.pi
+end
+
+local function bounds(part)
+    local frame, size = part.CFrame, part.Size
+    local right, up, back = frame.RightVector, frame.UpVector, -frame.LookVector
+    local half = Vector3.new(
+        math.abs(right.X) * size.X + math.abs(up.X) * size.Y + math.abs(back.X) * size.Z,
+        math.abs(right.Y) * size.X + math.abs(up.Y) * size.Y + math.abs(back.Y) * size.Z,
+        math.abs(right.Z) * size.X + math.abs(up.Z) * size.Y + math.abs(back.Z) * size.Z
+    ) / 2
+    return {lo = frame.Position - half, hi = frame.Position + half}
+end
+
+local function overlapSize(first, second)
+    return first.hi:Min(second.hi) - first.lo:Max(second.lo)
+end
+
+local function intersects(first, second)
+    local overlap = overlapSize(first, second)
+    return overlap.X > tolerance and overlap.Y > tolerance and overlap.Z > tolerance
+end
+
+local function describe(box)
+    return CFrame.new((box.lo + box.hi) / 2), box.hi - box.lo
+end
+
+local function makeInert(part)
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.CastShadow = false
+end
+
+local function stripInteractions(container)
+    for _, child in ipairs(container:GetChildren()) do
+        if isContainer(container) and (isContainer(child) or isBlock(child)) then
+            stripInteractions(child)
+        elseif container:IsA("Part") and child:IsA("Decal") then
+            child.Transparency = 0.45 + child.Transparency * 0.55
+            stripInteractions(child)
+        else
+            child:Destroy()
+        end
+    end
+end
+
+local function drawMarker(anchor, label, frame, size, color, transparency)
+    local marker = Instance.new("BoxHandleAdornment")
+    marker.Name = label
+    marker.Adornee = anchor
+    marker.CFrame = anchor.CFrame:ToObjectSpace(frame)
+    marker.Size = size
+    marker.Color3 = color
+    marker.Transparency = transparency
+    marker.AlwaysOnTop = true
+    marker.ZIndex = color == red and 2 or 1
+    marker.Parent = anchor
+end
+
+local function assemblePreview(spec, kit, nodes, floorY, baseY, overlap)
+    local floor, cellSize = spec.floor, spec.cellSize
+    local modules, issues, validated = {}, {}, {}
+    local anchor = Instance.new("Part")
+    anchor.Name = "Preview Markers"
+    anchor.Transparency = 1
+    anchor.CFrame = CFrame.new(spec.originXZ.X, baseY, spec.originXZ.Y)
+    makeInert(anchor)
+    anchor.Parent = kit
+
+    local function report(code, module, frame, size, detail, extra)
+        local issue = extra or {}
+        issue.code, issue.module, issue.label = code, module.index, module.label
+        issue.frame, issue.size = frame, size
+        issue.message = module.label .. " " .. detail
+        issues[#issues + 1] = issue
+    end
+
+    for index, point in ipairs(nodes) do
+        local incoming = index > 1 and point - nodes[index - 1]
+        local outgoing = index < #nodes and nodes[index + 1] - point
+        local source, kind, yaw
+        if incoming and outgoing and incoming:Dot(outgoing) == 0 then
+            source, kind, yaw = spec.turn, "Turn", turnYaw(incoming, outgoing)
+        elseif spec.endPiece and (not incoming or not outgoing) then
+            source, kind, yaw = spec.endPiece, "End", yawFor(outgoing or -incoming)
+        else
+            source, kind, yaw = spec.straight, "Straight", yawFor(outgoing or incoming)
+        end
+
+        if not validated[source] then
+            validateTemplate(source, kind)
+            validated[source] = true
+        end
+        local label = string.format("%s %02d", kind, index)
+        local center = Vector3.new(spec.originXZ.X + point.X * cellSize, baseY, spec.originXZ.Y + point.Y * cellSize)
+        assert(finite(center.X) and finite(center.Y) and finite(center.Z), "Path contains an out-of-range world position")
+        local clone = source:Clone()
+        clone.Name = label
+        clone.Parent = kit
+        stripInteractions(clone)
+        clone:PivotTo(CFrame.new(center) * CFrame.Angles(0, yaw, 0))
+        clone:SetAttribute("PathModule", index)
+        clone:SetAttribute("PathKind", kind)
+        local deck = clone:IsA("Part") and clone or clone:FindFirstChild("WalkSurface")
+        local geometry, envelope = {}, nil
+        for _, part in ipairs(clone:IsA("Part") and {clone} or clone:GetDescendants()) do
+            if part:IsA("Part") then
+                assert(part.CFrame.UpVector.Y > 0.999999
+                    and math.max(math.abs(part.CFrame.RightVector.X), math.abs(part.CFrame.RightVector.Z)) > 0.999999,
+                    part:GetFullName() .. " must be upright and grid-aligned relative to the template pivot")
+                makeInert(part)
+                part.Transparency = 0.45 + part.Transparency * 0.55
+                local box = bounds(part)
+                geometry[#geometry + 1] = box
+                envelope = envelope and {lo = envelope.lo:Min(box.lo), hi = envelope.hi:Max(box.hi)} or box
+            end
+        end
+        modules[index] = {label = label, index = index, center = center, deck = bounds(deck),
+            geometry = geometry, envelope = envelope}
+    end
+
+    for _, module in ipairs(modules) do
+        local deck = module.deck
+        local frame, size = describe(deck)
+        local offFloor = false
+        for _, x in ipairs({deck.lo.X, deck.hi.X}) do
+            for _, z in ipairs({deck.lo.Z, deck.hi.Z}) do
+                local corner = floor.CFrame:PointToObjectSpace(Vector3.new(x, floorY, z))
+                offFloor = offFloor or math.abs(corner.X) > floor.Size.X / 2 + tolerance
+                    or math.abs(corner.Z) > floor.Size.Z / 2 + tolerance
+            end
+        end
+        local gap = deck.lo.Y - floorY
+        local supportIssue
+        if offFloor then
+            supportIssue = "unsupported"
+            report(supportIssue, module, frame, size, "extends beyond the designated floor")
+        elseif gap > tolerance then
+            supportIssue = "ground_gap"
+            report(supportIssue, module, frame, size, string.format("sits %.3f studs above the floor", gap),
+                {distance = gap})
+        end
+
+        local obstacleFound = false
+        local envelope = {lo = module.geometry[1].lo, hi = module.geometry[1].hi}
+        for _, box in ipairs(module.geometry) do
+            envelope.lo = envelope.lo:Min(box.lo)
+            envelope.hi = envelope.hi:Max(box.hi)
+        end
+        if not offFloor and envelope.lo.Y < floorY - tolerance then
+            supportIssue = "ground_penetration"
+            local lowFrame, lowSize = describe(envelope)
+            report(supportIssue, module, lowFrame, lowSize, "extends below the designated floor top",
+                {distance = floorY - envelope.lo.Y})
+        end
+        local areaFrame, areaSize = describe(envelope)
+        for _, obstacle in ipairs(workspace:GetPartBoundsInBox(areaFrame, areaSize, overlap)) do
+            local obstacleBounds = bounds(obstacle)
+            for _, box in ipairs(module.geometry) do
+                if intersects(box, obstacleBounds) then
+                    local blockFrame, blockSize = describe(box)
+                    local path = obstacle:GetFullName()
+                    report("obstacle", module, blockFrame, blockSize, "intersects " .. path,
+                        {blockingPart = obstacle, blockingPath = path})
+                    drawMarker(anchor, module.label .. " obstacle " .. obstacle.Name, obstacle.CFrame,
+                        obstacle.Size + Vector3.new(0.04, 0.04, 0.04), red, 0.72)
+                    obstacleFound = true
+                    break
+                end
+            end
+        end
+        if supportIssue or obstacleFound then
+            local top = Vector3.new(frame.X, deck.hi.Y + 0.06, frame.Z)
+            drawMarker(anchor, module.label .. " " .. (supportIssue or "blocked"), CFrame.new(top),
+                Vector3.new(size.X, 0.06, size.Z), red, 0.56)
+        end
+    end
+
+    for index = 1, #modules - 1 do
+        local first, second = modules[index], modules[index + 1]
+        local a, b = first.deck, second.deck
+        local step = nodes[index + 1] - nodes[index]
+        local alongX = step.X ~= 0
+        local positive = step.X + step.Y > 0
+        local before, after = positive and a or b, positive and b or a
+        local gap = alongX and after.lo.X - before.hi.X or after.lo.Z - before.hi.Z
+        local shared = overlapSize(a, b)
+        local width = alongX and shared.Z or shared.X
+        local aSize, bSize = a.hi - a.lo, b.hi - b.lo
+        local requiredWidth = alongX and math.min(aSize.Z, bSize.Z) or math.min(aSize.X, bSize.X)
+        local heightDifference = math.abs(a.hi.Y - b.hi.Y)
+        local midpoint = (first.center + second.center) / 2
+        local markerFrame = CFrame.new(midpoint.X, math.max(a.hi.Y, b.hi.Y) + 0.07, midpoint.Z)
+        local band = math.min(requiredWidth, 1.5)
+        local markerSize = alongX and Vector3.new(0.18, 0.08, band) or Vector3.new(band, 0.08, 0.18)
+        local code, detail, distance
+        if gap > tolerance then
+            code, detail, distance = "seam_gap", "has a gap to ", gap
+        elseif gap < -tolerance then
+            code, detail, distance = "seam_overlap", "extends past the joining edge of ", -gap
+        elseif width < requiredWidth - tolerance or width <= 0 then
+            code, detail, distance = "seam_offset", "does not align across the full seam with ", requiredWidth - width
+        elseif heightDifference > tolerance then
+            code, detail, distance = "seam_height", "has a deck height mismatch with ", heightDifference
+        end
+        if code then
+            report(code, first, markerFrame, markerSize,
+                detail .. second.label .. string.format(" (%.3f studs)", distance),
+                {nextModule = second.index, distance = distance})
+        end
+        drawMarker(anchor, string.format("Seam %02d %s", index, code or "connected"),
+            markerFrame, markerSize, code and red or green, 0.2)
+    end
+
+    for index, first in ipairs(modules) do
+        for otherIndex = index + 1, #modules do
+            local second = modules[otherIndex]
+            if not intersects(first.envelope, second.envelope) then continue end
+            local crossing
+            for _, a in ipairs(first.geometry) do
+                for _, b in ipairs(second.geometry) do
+                    if intersects(a, b) then
+                        crossing = {lo = a.lo:Max(b.lo), hi = a.hi:Min(b.hi)}
+                        break
+                    end
+                end
+                if crossing then break end
+            end
+            if crossing then
+                local frame, size = describe(crossing)
+                report("module_overlap", first, frame, size, "overlaps " .. second.label, {otherModule = otherIndex})
+                drawMarker(anchor, first.label .. " overlaps " .. second.label, frame, size, red, 0.3)
+            end
+        end
+    end
+    return issues
+end
+
+local function previewPathGrid(spec, mode)
+    assert(game:GetService("RunService"):IsEdit(), "Preview the path in Studio Edit Mode")
+    assert(mode == nil or mode == "preview" or mode == "clearPreview", "Use preview or clearPreview")
+    local existing = workspace:FindFirstChild(previewName)
+    local previous = existing and existing:IsA("Model") and existing:GetAttribute(previewMarker) == 1 and existing
+    if mode == "clearPreview" then
+        if previous then previous:Destroy() end
+        return
+    end
+    assert(not existing or previous, "The path preview name is already in use")
+    assert(typeof(spec) == "table", "Supply a path preview specification")
+    local origin, cellSize, floor = spec.originXZ, spec.cellSize, spec.floor
+    assert(typeof(origin) == "Vector2" and finite(origin.X) and finite(origin.Y), "Supply a finite Vector2 originXZ")
+    assert(finite(cellSize) and cellSize > tolerance, "Supply cellSize greater than 0.01 studs")
+    assert(isBlock(floor) and floor:IsDescendantOf(workspace) and floor.Anchored and floor.CanCollide
+        and floor.CFrame.UpVector.Y > 0.999999, "Supply a level, anchored, collidable block Part in Workspace as floor")
+    local floorY = floor.Position.Y + floor.Size.Y / 2
+    local baseY = spec.baseY
+    if baseY == nil then baseY = floorY end
+    assert(finite(baseY), "Supply a finite baseY or omit it to use the floor top")
+    local nodes = expandPath(spec.path)
+    local overlap = OverlapParams.new()
+    overlap.FilterType = Enum.RaycastFilterType.Exclude
+    overlap.FilterDescendantsInstances = previous and {workspace.Terrain, previous} or {workspace.Terrain}
+    overlap.BruteForceAllSlow = true
+
+    local kit = Instance.new("Model")
+    kit.Name = previewName
+    kit.Archivable = false
+    kit:SetAttribute(previewMarker, 1)
+    kit:SetAttribute("ModuleCount", #nodes)
+    local ok, issues = pcall(assemblePreview, spec, kit, nodes, floorY, baseY, overlap)
+    if not ok then
+        kit:Destroy()
+        error(issues, 2)
+    end
+    kit:SetAttribute("IssueCount", #issues)
+    kit.Parent = workspace
+    if previous then previous:Destroy() end
+    print(string.format("STUDASSET3D_PATH PREVIEW %d module(s), %d issue(s)", #nodes, #issues))
+    return kit, issues
+end
+
+return previewPathGrid

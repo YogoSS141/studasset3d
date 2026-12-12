@@ -2,6 +2,10 @@
 local bayLength = 6
 local maxBays = 64
 local epsilon = 0.001
+local previewName = "__StudAsset3DFencePreview"
+local previewMarker = "StudAsset3DFencePreview"
+local blockedColor = Color3.fromRGB(255, 52, 52)
+local swingColor = Color3.fromRGB(255, 196, 61)
 
 local function finite(number)
     return number == number and math.abs(number) < math.huge
@@ -107,10 +111,103 @@ local function swingBounds(leaf)
     return hinge * CFrame.new((lo + hi) / 2), hi - lo
 end
 
-local function buildFenceGrid(spec)
-    assert(not game:GetService("RunService"):IsRunning(), "Assemble the fence in Studio Edit Mode")
+local function previewPart(parent, name, frame, size, color, transparency)
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Size = size
+    part.CFrame = frame
+    part.Color = color
+    part.Material = Enum.Material.Neon
+    part.Transparency = transparency
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.CastShadow = false
+    part.Parent = parent
+end
+
+local function drawSwing(parent, hinge, radius, height, color)
+    local function segment(name, from, to)
+        previewPart(parent, name, CFrame.lookAt((from + to) / 2, to),
+            Vector3.new(0.1, 0.1, (to - from).Magnitude), color, 0.12)
+    end
+    local previous = hinge:PointToWorldSpace(Vector3.new(radius, height, 0))
+    for step = 1, 9 do
+        local angle = step * math.pi / 18
+        local point = hinge:PointToWorldSpace(Vector3.new(radius * math.cos(angle), height, -radius * math.sin(angle)))
+        segment("Swing arc", previous, point)
+        previous = point
+    end
+    for _, side in ipairs({-1, 1}) do
+        local tail = hinge:PointToWorldSpace(Vector3.new(0.45, height, -radius + side * 0.24))
+        segment("Swing arrowhead", tail, previous)
+    end
+end
+
+local function renderPreview(kit, issues, floorY, swing)
+    for _, instance in ipairs(kit:GetDescendants()) do
+        if instance:IsA("LuaSourceContainer") or instance:IsA("ProximityPrompt")
+            or instance:IsA("ClickDetector") or instance:IsA("DragDetector") then
+            instance:Destroy()
+        elseif instance:IsA("BasePart") then
+            instance.Anchored = true
+            instance.CanCollide = false
+            instance.CanTouch = false
+            instance.CanQuery = false
+            instance.CastShadow = false
+            instance.Transparency = 0.45 + instance.Transparency * 0.55
+        end
+    end
+
+    local markers = Instance.new("Folder")
+    markers.Name = "Preview Markers"
+    markers.Parent = kit
+    local markedRegions, markedParts = {}, {}
+    for _, issue in ipairs(issues) do
+        if not markedRegions[issue.label] then
+            local center = issue.frame.Position
+            local frame = (issue.frame - center) + Vector3.new(center.X, floorY + 0.07, center.Z)
+            previewPart(markers, issue.label .. " blocked area", frame,
+                Vector3.new(issue.size.X, 0.08, issue.size.Z), blockedColor, 0.45)
+            markedRegions[issue.label] = true
+        end
+        local part = issue.blockingPart
+        if part and not markedParts[part] then
+            local marker = Instance.new("BoxHandleAdornment")
+            marker.Name = "Blocking part"
+            marker.Adornee = part
+            marker.Size = part.Size + Vector3.new(0.04, 0.04, 0.04)
+            marker.Color3 = blockedColor
+            marker.Transparency = 0.72
+            marker.AlwaysOnTop = true
+            marker.ZIndex = 1
+            marker.Parent = markers
+            markedParts[part] = true
+        end
+    end
+    if swing then
+        drawSwing(markers, swing.hinge, swing.radius, swing.height,
+            markedRegions["Garden Gate swing"] and blockedColor or swingColor)
+    end
+end
+
+local function buildFenceGrid(spec, mode)
+    assert(game:GetService("RunService"):IsEdit(), "Assemble the fence in Studio Edit Mode")
+    assert(mode == nil or mode == "preview" or mode == "clearPreview", "Use preview, clearPreview, or omit mode")
+    local existing = workspace:FindFirstChild(previewName)
+    local previousPreview = existing and existing:IsA("Model") and existing:GetAttribute(previewMarker) == 1 and existing
+    if mode == "clearPreview" then
+        if previousPreview then
+            previousPreview:Destroy()
+        end
+        return
+    end
+    local preview = mode == "preview"
+    assert(not preview or not existing or previousPreview, "The preview model name is already in use")
     assert(typeof(spec) == "table" and typeof(spec.name) == "string" and spec.name:match("%S"),
         "Supply a nonempty model name")
+    assert(not preview or spec.name ~= previewName, "Choose a name distinct from the preview model")
     assert(not workspace:FindFirstChild(spec.name), "Choose an unused model name")
     local originXZ = spec.originXZ
     assert(typeof(originXZ) == "Vector2" and finite(originXZ.X) and finite(originXZ.Y)
@@ -145,30 +242,51 @@ local function buildFenceGrid(spec)
     local kit = Instance.new("Model")
     kit.Name = spec.name
     kit.WorldPivot = origin
-    kit:SetAttribute("StudAsset3DFenceKit", 1)
+    if preview then
+        kit:SetAttribute(previewMarker, 1)
+        kit:SetAttribute("PreviewFor", spec.name)
+    else
+        kit:SetAttribute("StudAsset3DFenceKit", 1)
+    end
     kit:SetAttribute("GridBayCount", #nodes - 1)
     kit:SetAttribute("GridGateBay", gate and gate.bay or 0)
     kit:SetAttribute("Grid", 0.25)
     kit:SetAttribute("PostSpacing", bayLength)
 
-    local bounds = {}
+    local bounds, issues = {}, {}
+    local swing
     local overlap = OverlapParams.new()
     overlap.FilterType = Enum.RaycastFilterType.Exclude
-    overlap.FilterDescendantsInstances = {floor}
+    overlap.FilterDescendantsInstances = previousPreview and {floor, previousPreview} or {floor}
     overlap.BruteForceAllSlow = true
-    overlap.MaxParts = 1
+    overlap.MaxParts = preview and 0 or 1
+
+    local function report(issue)
+        if not preview then
+            error(issue.message, 2)
+        end
+        table.insert(issues, issue)
+    end
 
     local function checkSpace(label, frame, size)
+        local offFloor = false
         for _, sx in ipairs({-1, 1}) do
             for _, sz in ipairs({-1, 1}) do
                 local point = frame:PointToWorldSpace(Vector3.new(sx * size.X / 2, 0, sz * size.Z / 2))
                 local localPoint = floor.CFrame:PointToObjectSpace(point)
-                assert(math.abs(localPoint.X) <= floor.Size.X / 2 + epsilon
-                    and math.abs(localPoint.Z) <= floor.Size.Z / 2 + epsilon, label .. " extends beyond the Baseplate")
+                offFloor = offFloor or math.abs(localPoint.X) > floor.Size.X / 2 + epsilon
+                    or math.abs(localPoint.Z) > floor.Size.Z / 2 + epsilon
             end
         end
-        local blocking = workspace:GetPartBoundsInBox(frame, size, overlap)[1]
-        assert(not blocking, label .. " intersects " .. (blocking and blocking:GetFullName() or "an obstacle"))
+        if offFloor then
+            report({code = "beyond_baseplate", label = label, frame = frame, size = size,
+                message = label .. " extends beyond the Baseplate"})
+        end
+        for _, blocking in ipairs(workspace:GetPartBoundsInBox(frame, size, overlap)) do
+            local path = blocking:GetFullName()
+            report({code = "obstacle", label = label, frame = frame, size = size, blockingPart = blocking,
+                blockingPath = path, message = label .. " intersects " .. path})
+        end
     end
 
     local function addModule(source, name, frame)
@@ -226,18 +344,33 @@ local function buildFenceGrid(spec)
             checkSpace("Garden Gate closed bay", closed.CFrame, closed.Size)
             local swingFrame, swingSize = swingBounds(leaf)
             checkSpace("Garden Gate swing", swingFrame, swingSize)
+            if preview then
+                local hingePivot = leaf:GetPivot()
+                swing = {hinge = hingePivot, radius = math.min(swingSize.X, swingSize.Z) * 0.8,
+                    height = hingePivot:PointToObjectSpace(swingFrame.Position).Y}
+            end
             local swingHalf = worldHalfSize(swingFrame, swingSize)
             for other, box in pairs(bounds) do
                 if other ~= posts[hinge] and other ~= posts[latch] then
                     local distance = box.center - swingFrame.Position
                     local reach = box.half + swingHalf
-                    assert(math.abs(distance.X) >= reach.X - epsilon or math.abs(distance.Y) >= reach.Y - epsilon
-                        or math.abs(distance.Z) >= reach.Z - epsilon, "Garden Gate swing overlaps " .. other.Name)
+                    if math.abs(distance.X) < reach.X - epsilon and math.abs(distance.Y) < reach.Y - epsilon
+                        and math.abs(distance.Z) < reach.Z - epsilon then
+                        report({code = "gate_swing_overlap", label = "Garden Gate swing", frame = swingFrame,
+                            size = swingSize, blockingModule = other,
+                            message = "Garden Gate swing overlaps " .. other.Name})
+                    end
                 end
             end
         end
 
         assert(not workspace:FindFirstChild(spec.name), "The model name is already in use")
+        if preview then
+            kit.Name = previewName
+            kit.Archivable = false
+            kit:SetAttribute("IssueCount", #issues)
+            renderPreview(kit, issues, floorY, swing)
+        end
         kit.Parent = workspace
     end)
     if not ok then
@@ -245,6 +378,13 @@ local function buildFenceGrid(spec)
         error(failure, 2)
     end
 
+    if previousPreview and (preview or previousPreview:GetAttribute("PreviewFor") == spec.name) then
+        previousPreview:Destroy()
+    end
+    if preview then
+        print(string.format("STUDASSET3D_FENCE PREVIEW %s, %d bay(s), %d issue(s)", spec.name, #nodes - 1, #issues))
+        return kit, issues
+    end
     print(string.format("STUDASSET3D_FENCE BUILT %s, %d bay(s)", kit:GetFullName(), #nodes - 1))
     return kit
 end
