@@ -1,6 +1,8 @@
 # Place a walkway over a slope
 
-Use the [graded walkway helper](../scripts/preview-graded-path.luau) for a straight run made of level sections, ramps, and stairs. Coordinates describe the top surface along the centerline. Choose a broad collidable support under the whole route. It can be a Part, a Model, or Terrain. Leave room for the deck thickness above that support.
+Use the [graded walkway helper](../scripts/preview-graded-path.luau) for level sections, ramps, and stairs. Join straight runs with flat landings where the route turns or branches. Coordinates describe the top surface along the centerline. Choose a broad collidable support under the whole route. It can be a Part, a Model, or Terrain. Leave room for the deck thickness above that support.
+
+## Preview a straight run
 
 ~~~luau
 local spec = {
@@ -17,8 +19,83 @@ local spec = {
 local preview, findings = previewGradedPath(spec)
 ~~~
 
-The previews show the proposed grade and mark failures in red. Check gaps or excessive height at seams, ramp angle, step height and tread depth, support at the middle and across both sides, and parts intersecting the walkway volume. The defaults allow risers and seam changes of up to 0.6 studs, treads of at least 1.2 studs, and ramps up to 25°. Supported clearance below the walkway can be tuned with `maxSupportGap`. The helper expects all sections to face the same way. Use a level landing and a separate run to turn, checking that the runs share a usable edge.
+Every section in a run faces the same way. The preview marks failed checks in red. It checks horizontal gaps and excessive height at seams, ramp angle, step height and tread depth, support across the deck, and collidable parts intersecting the walkway volume. By default, risers and internal seam changes can be up to 0.6 studs, treads must be at least 1.2 studs deep, and ramps can rise at up to 25°. Use `maxSupportGap` to set the supported clearance below the walkway.
+
+## Leave room for the avatar
+
+The preview checks a vertical space 6 studs high above the full width of each deck, including each stair tread and landing. On ramps, the bottom and top of the checked space follow the incline. Set `clearanceHeight` to a number from 1 to 30 studs to match the avatar and its accessories. An intersection within the 0.015-stud contact tolerance passes.
+
+A low bridge, hanging beam, or upper deck from the same layout produces a red `headroom` marker on the affected walking surface and blocks assembly. Findings for a Workspace part expose its Instance in `blocker`. Findings for a generated deck identify that deck using `otherSection`, `otherRun`, or `otherLanding`. Raise the obstruction or adjust the route and run Preview Path again.
+
+The check includes collidable parts in the designated support model and follows the shape of block and wedge parts. It uses bounding boxes for other shapes such as meshes and unions, which can include empty space. Check Terrain overhangs separately in Play Mode. For details on the spatial query, see [Roblox WorldRoot](https://create.roblox.com/docs/reference/engine/classes/WorldRoot#GetPartBoundsInBox).
+
+Set `clearanceCollisionGroup` to the registered collision group used by the avatar's colliding parts. The default is `"Default"`. Headroom reports parts whose groups can collide with that group, including generated decks when the avatar group collides with `Default`. Support and deck volume checks use their existing collision rules. The helper rejects unknown group names before creating a preview. [Roblox OverlapParams](https://create.roblox.com/docs/reference/engine/datatypes/OverlapParams#CollisionGroup)
+
+## Join runs at a flat landing
+
+For a layout with landings, supply `landings` and `runs` in place of `sections`. Each landing is a level square with the same width as the runs. The center gives the elevation of its top surface. By default East faces +X and South faces +Z. Set the landing's optional horizontal `heading` vector to rotate its East side. Each port is at its side's midpoint, half the path width from the center. Two adjacent ports form a turn. Three distinct ports form a T-junction.
+
+Supply at least one port on each run. Set `fromPort` when the first section starts at a landing and `toPort` when the final section ends at one. Run ends attached to a landing must meet its full edge, approach squarely, and meet the landing height within 0.015 studs. The grade can differ between the outer ends of the arms. A run can connect two landings by using both ports.
+
+List landings, runs, and sections with consecutive indices starting at 1. The helper accepts up to 16 landings, 32 runs, and 32 total sections.
+
+~~~luau
+local spec = {
+    name = "Garden T-Junction",
+    support = workspace.GradedSupport,
+    width = 6,
+    maxSupportGap = 2.5,
+    landings = {{center = Vector3.new(0, 1.5, 0)}},
+    runs = {
+        {
+            toPort = {landing = 1, side = "West"},
+            sections = {{kind = "Ramp", from = Vector3.new(-13, 0.8, 0), to = Vector3.new(-3, 1.5, 0)}},
+        },
+        {
+            fromPort = {landing = 1, side = "East"},
+            sections = {{kind = "Stairs", from = Vector3.new(3, 1.5, 0), to = Vector3.new(13, 2.3, 0), steps = 4}},
+        },
+        {
+            fromPort = {landing = 1, side = "South"},
+            sections = {{kind = "Ramp", from = Vector3.new(0, 1.5, 3), to = Vector3.new(0, 1.9, 13)}},
+        },
+    },
+}
+local preview, findings = previewGradedPath(spec)
+~~~
+
+Use a support with a clear footprint through the landing corners and along each arm. A broad level support with its top at Y = 0 works for this fixture. Remove the East run from the example to preview a turn.
+
+| Finding | Meaning |
+| --- | --- |
+| `port_gap` | The run end misses the port in XZ. |
+| `port_height` | The run surface and landing meet at different elevations. |
+| `port_heading` | The run arrives at an angle or faces away from the required direction. |
+| `port_duplicate` | Multiple runs claim the same side. |
+| `landing_ports` | The sides fail to form a turn or a T-junction. |
+| `deck_overlap` | Decks on different runs or landings overlap in both their top footprints and their 3D volumes. Surface contact at a shared edge and separate decks at different heights can pass this check. |
+| `unsupported`, `buried`, `obstacle` | The run or landing fails a support or obstacle check. |
+| `headroom` | An overhead obstacle intersects the avatar clearance above a section or landing. |
+| `guardrail_obstacle` | A Workspace part or a different deck crosses a proposed guardrail. `edge` names the affected side. |
+
+## Fit guardrails on exposed drops
+
+Set `guardrails = true` on the graded path specification to preview and optionally place guardrails with the decks. To customize the brown rails, set `guardrails = {minDrop = 2, height = 3, color = Color3.fromRGB(119, 88, 61)}`. `minDrop` accepts 0.25 to 30 studs and `height` accepts 1.5 to 8 studs. Omit the option to place only the decks.
+
+The helper checks just outside each edge. When a span has no nearby collidable floor within `minDrop` below the walking surface at a sample, the preview adds a rail. Straight seams and connected landing ports stay open. An outer endpoint remains accessible when it meets nearby walkable floor. Extend the approach with the intended floor before previewing if an entrance faces a drop.
+
+Each guardrail uses native studded Plastic posts and rails with a continuous collision barrier inside the visible outline. Ramp rails follow the grade in short steps. To reuse the [modular fence kit](studio-fence-kit.md) look, set `guardrails.fenceKit` to the assembled Model, such as `workspace["Voxel Fence Kit"]`. The helper fits copies of its StraightPost and FenceRail meshes, including surface maps, into each span. It uses the same fitted collision barrier. Check the resized studs from both sides and underneath. In the preview, look for the translucent brown rails and the `GuardrailCount` attribute. The `Guardrails` folder lists the matched sections or landings and their `PathEdge`. Collidable obstacles in these spans are marked in red. The rails use the `Default` collision group, which must collide with the configured avatar group.
+
+For the T-junction above, raise the landing and all run endpoints by 1 stud and set `maxSupportGap = 3`. Use broad support with its top at Y = 0.3, then add raised pads just beyond the three outside ends, level with those ends. Set `guardrails = true`. Expect side rails on the three approaches and a rail on the unused North edge of the landing. The three ports and three pad entrances stay open. Put a narrow block just outside the North edge, intersecting the brown rail without entering the deck. Apply should report `guardrail_obstacle`. Move the block, then apply and verify that one Undo removes both decks and rails. In Play Mode, walk from the pads through each port and push toward an exposed side to confirm the barrier. Drop checks sample outside the edge, so inspect narrow gaps and irregular Terrain with the intended avatar.
+
+## Assemble and verify
 
 Wire `previewGradedPath` to the [path toolbar](studio-path-grid.md#add-studio-toolbar-buttons), then use **Preview Path** and **Assemble Path**. Passing `"apply"` rechecks the current scene and places the walk as one Undo action when clear. A failed check returns `nil, findings, preview`. `"clearPreview"` removes the preview. The placed decks use collidable Plastic Parts with square studs on all faces.
 
-Test the preview with an offset stair seam, a missing support, and a riser exceeding the configured height. Under Play Mode, send an avatar up from the lower landing without jumping and check that it crosses the ramp, takes the treads, and reaches the upper landing. Repeat downhill if the route is bidirectional.
+Test the straight run with an offset stair seam, a missing support, and a riser exceeding the configured height. Test the junction by raising the West run's `to` height to 2.3 studs. Expect `port_height` and a failed apply. Restore its height, then place a collidable blocker within the landing deck volume to verify `obstacle`. Once the checks pass, assemble the route and inspect the landing and deck studs, including their sides and undersides. Verify that one Undo removes the full route.
+
+Test the headroom check on a flat 6-stud-wide section with its surface at Y = 0.8. Center a collidable block 2 studs long, 1 stud thick, and 8 studs wide over the path. Set its underside 2.8 studs above the walking surface. Expect a red `headroom` marker and a failed Apply. Raise the underside to 7.5 studs above the surface and Apply again. A clear layout assembles with no findings.
+
+To verify a custom collision group, keep the beam low and assign it to a registered test group that collides with `Default`. Configure the avatar's test group to collide with `Default` but pass through the beam group. Preview with that group in `clearanceCollisionGroup` and expect no `headroom` finding. Omit the option, or enable collisions between the two test groups, and expect the red marker and a failed Apply.
+
+In Play Mode, take the intended avatar from each arm through the landing to the other arms, following the run centerlines. Confirm both directions on ramps and stairs without jumping. For the beam fixture, walk underneath in both directions with the underside 7.5 studs above the deck. The avatar should pass without getting stuck or pushed aside. In a temporary Play session, lower the beam to the original height and repeat. A standing avatar taller than 2.8 studs should be blocked.

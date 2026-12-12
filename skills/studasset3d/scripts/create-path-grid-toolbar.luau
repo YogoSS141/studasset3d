@@ -1,6 +1,12 @@
 -- Connect a footpath specification provider to a local Studio plugin.
 local RunService = game:GetService("RunService")
 
+local function copyEntries(entries)
+    local copy = table.clone(entries)
+    for index, entry in ipairs(entries) do copy[index] = table.clone(entry) end
+    return copy
+end
+
 local function createPathGridToolbar(plugin, previewPathGrid, getSpec)
     assert(typeof(plugin) == "Instance" and plugin:IsA("Plugin"), "Supply a Studio Plugin")
     assert(type(previewPathGrid) == "function" and type(getSpec) == "function",
@@ -24,8 +30,17 @@ local function createPathGridToolbar(plugin, previewPathGrid, getSpec)
                 currentSpec = nil
                 local spec = table.clone(getSpec())
                 if spec.sections then
-                    spec.sections = table.clone(spec.sections)
-                    for index, section in ipairs(spec.sections) do spec.sections[index] = table.clone(section) end
+                    spec.sections = copyEntries(spec.sections)
+                elseif spec.runs or spec.landings then
+                    if spec.landings then spec.landings = copyEntries(spec.landings) end
+                    if spec.runs then
+                        spec.runs = copyEntries(spec.runs)
+                        for _, run in ipairs(spec.runs) do
+                            if run.sections then run.sections = copyEntries(run.sections) end
+                            if run.fromPort then run.fromPort = table.clone(run.fromPort) end
+                            if run.toPort then run.toPort = table.clone(run.toPort) end
+                        end
+                    end
                 else
                     spec.path = table.clone(spec.path)
                 end

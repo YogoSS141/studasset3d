@@ -15,4 +15,4 @@ dependencies.gaitCases = function(parent, origin)
 end
 ~~~
 
-**Run Arena Checks** reports paw drift and height on the bulldog's 90° walking turn, then tests three rabbit hops. A rabbit hop needs a clear flight phase, both forepaws down before both hind paws, and stable planted frames. Both cases use 0.10 studs as the drift and height limit. Select a result to inspect the sampled pose and paw. The panel evaluates the rig's joint transforms at fixed intervals. In Play Mode, advance each fixture with `case.show(t)` for `0 <= t < case.duration` to watch the real motion on the test floor.
+With that provider installed, **Run Release Checks** reports paw drift and height on the bulldog's 90° walking turn, then tests three rabbit hops. A rabbit hop needs a clear flight phase, both forepaws down before both hind paws, and stable planted frames. Both cases use 0.10 studs as the drift and height limit. Select a result to inspect the sampled pose and paw. The panel evaluates the rig's joint transforms at fixed intervals. In Play Mode, advance each fixture with `case.show(t)` for `0 <= t < case.duration` to watch the real motion on the test floor.

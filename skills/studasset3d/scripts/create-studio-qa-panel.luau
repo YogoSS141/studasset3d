@@ -15,11 +15,152 @@ local function makeText(className, parent, content)
     return item
 end
 
-local function focus(target, position)
+local function focus(target, position, normal)
     if target then Selection:Set({target}) end
     local camera = workspace.CurrentCamera
+    if not camera then return end
+    local offset = Vector3.new(5, 4, 7)
+    if normal then
+        local tangent = math.abs(normal.Y) < 0.9 and normal:Cross(Vector3.yAxis) or normal:Cross(Vector3.xAxis)
+        offset = normal * 4 + tangent.Unit * 2
+    end
     camera.Focus = CFrame.new(position)
-    camera.CFrame = CFrame.lookAt(position + Vector3.new(5, 4, 7), position)
+    camera.CFrame = CFrame.lookAt(position + offset, position)
+end
+
+local function addStudControls(list, widget, studChecker)
+    local inspectButton = makeText("TextButton", list, "Inspect Selected Studs")
+    inspectButton.Name = "InspectStuds"
+    inspectButton.LayoutOrder = -5
+    local previewButton = makeText("TextButton", list, "Preview Stud Repair")
+    previewButton.Name = "PreviewStudRepair"
+    previewButton.LayoutOrder = -4
+    local applyButton = makeText("TextButton", list, "Apply Stud Repair")
+    applyButton.Name = "ApplyStudRepair"
+    applyButton.LayoutOrder = -3
+    local status = makeText("TextLabel", list, "Select one asset model in Workspace")
+    status.Name = "StudStatus"
+    status.LayoutOrder = -2
+    status.Size = UDim2.new(1, -12, 0, 58)
+
+    local rows, plan, overlays = {}, nil, nil
+    local function setApplyEnabled(enabled)
+        applyButton.Interactable = enabled
+        applyButton.BackgroundColor3 = enabled and Color3.fromRGB(41, 83, 62) or Color3.fromRGB(45, 49, 53)
+    end
+    local function clearPreview()
+        if overlays then overlays:Destroy() end
+        overlays = nil
+        plan = nil
+        setApplyEnabled(false)
+    end
+    local function clearRows()
+        for _, row in rows do row:Destroy() end
+        table.clear(rows)
+    end
+    local function addRow(name, text, position, normal, target)
+        local row = makeText("TextButton", list, text)
+        row.Name = name
+        row.LayoutOrder = 3 + #rows
+        table.insert(rows, row)
+        row.Activated:Connect(function()
+            if RunService:IsEdit() and target:IsDescendantOf(workspace) then focus(nil, position, normal) end
+        end)
+    end
+    local function showReport(report)
+        clearRows()
+        status.Text = report.reason or string.format("%s • %d issues • %d reviews%s",
+            report.status, report.issues, report.reviews,
+            if #report.findings > 200 then "\nFirst 200 shown. Run the Command Bar checker for all findings." else "")
+        for index = 1, math.min(#report.findings, 200) do
+            local finding = report.findings[index]
+            local at = finding.worldPosition
+            addRow(finding.code, string.format("%s%s\n%s (%.2f, %.2f, %.2f)", finding.code,
+                if finding.face then " • " .. finding.face else "", finding.subject.Name, at.X, at.Y, at.Z),
+                finding.worldPosition, finding.worldNormal, finding.subject)
+        end
+    end
+    local function selectedModel()
+        local selected = Selection:Get()
+        return if #selected == 1 then selected[1] else nil
+    end
+    local function showPlan(operationPlan)
+        local previews = Instance.new("Folder")
+        previews.Name = "StudAsset3DRepairPreview"
+        previews.Archivable = false
+        overlays = previews
+        clearRows()
+        local updated, added = 0, 0
+        for _, operation in operationPlan.operations do
+            local color = if operation.part then Color3.fromRGB(255, 169, 56) else Color3.fromRGB(65, 219, 168)
+            local box = Instance.new("BoxHandleAdornment")
+            box.Name = operation.name
+            box.Archivable = false
+            box.Adornee = operation.host
+            box.CFrame = operation.host.CFrame:ToObjectSpace(operation.cframe)
+            box.Size = operation.size
+            box.Color3 = color
+            box.Transparency = 0.55
+            box.AlwaysOnTop = true
+            box.ZIndex = 2
+            box.Parent = previews
+            if operation.part then updated += 1 else added += 1 end
+            addRow("StudRepairOperation", string.format("%s %s • %s\nColumn %d, row %d",
+                if operation.part then "Adjust" else "Add", operation.host.Name, operation.face,
+                operation.column, operation.row), operation.cframe.Position, operation.normal, operation.host)
+            rows[#rows].TextColor3 = color
+        end
+        previews.Parent = game:GetService("CoreGui")
+        status.Text = string.format("Preview • %d to adjust • %d to add\nApply to record one Studio Undo.", updated, added)
+        plan = operationPlan
+        setApplyEnabled(true)
+    end
+
+    clearPreview()
+    inspectButton.Activated:Connect(function()
+        clearPreview()
+        showReport(studChecker.inspect(selectedModel()))
+    end)
+    previewButton.Activated:Connect(function()
+        clearPreview()
+        local operationPlan = studChecker.planRepair(selectedModel())
+        if operationPlan.blocked or #operationPlan.operations == 0 then
+            showReport(operationPlan.report)
+            status.Text = operationPlan.reason
+            return
+        end
+        local ok = pcall(showPlan, operationPlan)
+        if not ok then
+            clearPreview()
+            showReport(operationPlan.report)
+            status.Text = "Studio could not display the preview."
+        end
+    end)
+    applyButton.Activated:Connect(function()
+        if not plan then return end
+        local approved = plan
+        clearPreview()
+        if selectedModel() ~= approved.model then
+            showReport(studChecker.inspect(selectedModel()))
+            status.Text = "The selection changed. Preview again before applying."
+            return
+        end
+        local applied, result = studChecker.applyRepair(approved)
+        if applied then
+            showReport(result)
+            status.Text = "Repair applied and rechecked.\n" .. status.Text
+        else
+            showReport(studChecker.inspect(approved.model))
+            status.Text = result
+        end
+    end)
+    widget:GetPropertyChangedSignal("Enabled"):Connect(function()
+        if not widget.Enabled and plan then
+            showReport(plan.report)
+            clearPreview()
+        end
+    end)
+    return clearPreview
 end
 
 local function measurePath(previewPath, spec, expected)
@@ -59,6 +200,10 @@ local function createStudioQAPanel(plugin, dependencies, origin)
         "Supply the arena builder, path helper, and motion checker")
     assert(dependencies.gaitCases == nil or type(dependencies.gaitCases) == "function",
         "gaitCases must provide repeatable gait fixtures")
+    local studChecker = dependencies.studChecker
+    assert(studChecker == nil or (type(studChecker) == "table" and type(studChecker.inspect) == "function"
+        and type(studChecker.planRepair) == "function" and type(studChecker.applyRepair) == "function"),
+        "Supply a stud checker with inspect, planRepair, and applyRepair")
 
     local toolbar = plugin:CreateToolbar("StudAsset3D QA")
     local toggle = toolbar:CreateButton("StudAsset3DQA", "Open the Studio QA panel", "", "Asset QA")
@@ -80,10 +225,17 @@ local function createStudioQAPanel(plugin, dependencies, origin)
     layout.Padding = UDim.new(0, 5)
     layout.Parent = list
 
-    local runButton = makeText("TextButton", list, "Run Arena Checks")
+    local clearStudPreview
+    if studChecker then
+        clearStudPreview = addStudControls(list, widget, studChecker)
+    end
+
+    local runButton = makeText("TextButton", list, "Run Release Checks")
     local status = makeText("TextLabel", list, "Run in Studio Edit Mode")
-    runButton.LayoutOrder = 1
-    status.LayoutOrder = 2
+    runButton.Name = "RunReleaseChecks"
+    status.Name = "ReleaseStatus"
+    runButton.LayoutOrder = -7
+    status.LayoutOrder = -6
     local green = Color3.fromRGB(41, 83, 62)
     local red = Color3.fromRGB(116, 55, 52)
     local arena, rows = nil, {}
@@ -91,8 +243,9 @@ local function createStudioQAPanel(plugin, dependencies, origin)
     local function addResult(label, passed, detail, show)
         local text = string.format("%s  %s\n%s", passed and "PASS" or "FAIL", label, detail)
         local row = makeText("TextButton", list, text)
+        row.Name = label
         row.BackgroundColor3 = passed and green or red
-        row.LayoutOrder = #rows + 3
+        row.LayoutOrder = #rows + 1000
         table.insert(rows, {button = row, passed = passed})
         row.Activated:Connect(function()
             if not RunService:IsEdit() or not arena or arena.model.Parent ~= workspace then return end
@@ -112,6 +265,38 @@ local function createStudioQAPanel(plugin, dependencies, origin)
         arena = nil
         local ok, reason = pcall(function()
             arena = build(origin)
+            if studChecker and arena.studs then
+                for _, entry in ipairs({
+                    {"Complete stud coverage", arena.studs.clean},
+                    {"Missing underside stud", arena.studs.missing},
+                }) do
+                    local fixture = entry[2]
+                    local report = studChecker.inspect(fixture.model)
+                    local expected = fixture.slot and fixture.shell.CFrame:PointToWorldSpace(fixture.slot)
+                    local finding
+                    for _, item in ipairs(report.findings) do
+                        if item.status == "ISSUE" then finding = item; break end
+                    end
+                    local passed
+                    if expected then
+                        passed = report.issues == 1 and finding ~= nil and finding.code == "MISSING_STUD"
+                            and finding.subject == fixture.shell and finding.face == "Bottom"
+                            and (finding.worldPosition - expected).Magnitude < 0.01
+                    else
+                        passed = report.issues == 0 and report.faces == 6
+                    end
+                    local detail = finding and string.format("%s on %s", finding.code, finding.face or finding.subject.Name)
+                        or string.format("%d faces, %d issues, %d visual reviews", report.faces, report.issues, report.reviews)
+                    if expected and not passed then
+                        detail = "Expected one issue at the missing underside slot. " .. detail
+                    end
+                    addResult(entry[1], passed, detail, function()
+                        focus(finding and finding.subject or (expected and fixture.shell) or fixture.model,
+                            finding and finding.worldPosition or expected or fixture.shell.Position,
+                            finding and finding.worldNormal or (expected and -fixture.shell.CFrame.UpVector))
+                    end)
+                end
+            end
             for _, path in ipairs({
                 {"Clear walkway", "clean", {}},
                 {"Gap between panels", "gap", {seam_gap = 2}},
@@ -160,7 +345,10 @@ local function createStudioQAPanel(plugin, dependencies, origin)
     runButton.Activated:Connect(run)
     toggle.Click:Connect(function() widget.Enabled = not widget.Enabled end)
     widget:GetPropertyChangedSignal("Enabled"):Connect(function() toggle:SetActive(widget.Enabled) end)
-    plugin.Unloading:Connect(function() if arena then arena.destroy() end end)
+    plugin.Unloading:Connect(function()
+        if clearStudPreview then clearStudPreview() end
+        if arena then arena.destroy() end
+    end)
     return widget
 end
 

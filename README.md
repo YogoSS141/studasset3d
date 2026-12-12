@@ -42,18 +42,21 @@ To work in an open Blender or Roblox Studio session, the agent needs local acces
 - [Voxel animal motion guide](skills/studasset3d/references/animal-motion.md)
 - [Editable Bulldog Idle and Walk example](skills/studasset3d/assets/voxel-bulldog-animations.blend)
 - [Read-only Roblox Studio asset inspector](skills/studasset3d/references/studio-asset-inspection.md)
+- [Package editable assets for another Studio place](skills/studasset3d/references/studio-asset-package.md)
+- [Inspect stud coverage and repair authored stud grids in Studio](skills/studasset3d/references/studio-stud-checker.md)
 - [Floor placement repair for Roblox Studio models](skills/studasset3d/references/studio-floor-repair.md)
 - [Modular fence kit and seam checks](skills/studasset3d/references/studio-fence-kit.md)
 - [Preview and assemble a grid fence in Studio](skills/studasset3d/references/studio-fence-grid.md)
 - [Preview and assemble a modular footpath in Studio](skills/studasset3d/references/studio-path-grid.md)
-- [Preview ramps and stairs on a graded walkway](skills/studasset3d/references/studio-graded-walkway.md)
+- [Preview graded walkways, guardrails, and avatar clearance](skills/studasset3d/references/studio-graded-walkway.md)
 - [Roblox Studio animation guide](skills/studasset3d/references/studio-animation.md)
 - [Animal motion gallery and guide](skills/studasset3d/references/animal-motion-gallery.md)
 - [Ground-following animal motion with obstacle detours](skills/studasset3d/references/studio-animal-terrain.md)
 - [Lock a planted paw during turns](skills/studasset3d/references/studio-paw-lock.md)
 - [Drive a multiplayer NPC and synchronize its poses](skills/studasset3d/references/studio-multiplayer-npc.md)
+- [Let animals pass or queue at one or two passing bays](skills/studasset3d/references/studio-animal-passing.md)
 - [Check a bulldog's turn and a rabbit's landings](skills/studasset3d/references/studio-gait-cases.md)
-- [Studio QA panel and arena for walkway seams and paw contact](skills/studasset3d/references/studio-qa-arena.md)
+- [Studio release checks for studs, walkway seams, and paw contact](skills/studasset3d/references/studio-qa-arena.md)
 - [Reusable animal motion templates](skills/studasset3d/references/animal-motion-templates.md) and [Play Mode motion checker](skills/studasset3d/references/animal-motion-checker.md)
 - [Build a voxel animal rig](skills/studasset3d/references/studio-animal-rig.md) and [drive it toward a point](skills/studasset3d/references/studio-animal-motion-controller.md)
 - [Sunflower GLB and animated import walkthrough](skills/studasset3d/references/studio-animated-import.md)
@@ -68,6 +71,10 @@ Open the [editable Voxel Rabbit project](skills/studasset3d/assets/voxel-rabbit-
 ## Check a release
 
 From the repo root, run `python tools/check_skill_package.py --install` to check internal links and verify a clean Codex installation. The installation check compares the installed files with the source and needs Node.js and Skills CLI. Omit `--install` to check the links only.
+
+## Update a local Codex installation
+
+Make changes in this repository under `skills/studasset3d`. Run `python tools/check_skill_package.py --sync-codex` from the repo root to check links, install the current skill under `~/.agents/skills/studasset3d`, and verify the copied files byte for byte. The command saves the previous installation under `~/.agents/skill-backups/studasset3d` when it replaces it. Use `--codex-skills-dir` if Codex reads skills from another directory.
 
 ## License
 

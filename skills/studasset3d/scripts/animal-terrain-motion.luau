@@ -240,8 +240,8 @@ function Controller:SetWaypoints(points)
     return true
 end
 
-function Controller:ClearGoal()
-    self:_beginRoute()
+function Controller:ClearGoal(stopImmediately)
+    self:_beginRoute(stopImmediately)
     self._routeStatus = "Idle"
 end
 
@@ -264,6 +264,9 @@ function Terrain.new(Motion, options)
     assert(options.onDestroy == nil or type(options.onDestroy) == "function", "onDestroy must be a function")
     assert(options.pawProbes == nil or type(options.pawProbes) == "table", "pawProbes must be an array")
     assert(options.lockPaws == nil or type(options.lockPaws) == "function", "lockPaws must be a function")
+    assert(options.canMove == nil or type(options.canMove) == "function", "canMove must be a function")
+    assert(options.checkOverlappingObstacles == nil or type(options.checkOverlappingObstacles) == "boolean",
+        "checkOverlappingObstacles must be a boolean")
     local model = options.model
     assert(typeof(model) == "Instance" and model:IsA("Model"), "Supply a Model")
     local root = options.root or model.PrimaryPart
@@ -289,6 +292,16 @@ function Terrain.new(Motion, options)
     params.IgnoreWater = true
     params.RespectCanCollide = true
     params.CollisionGroup = options.collisionGroup or root.CollisionGroup
+
+    local clearanceOverlap
+    if options.checkOverlappingObstacles then
+        clearanceOverlap = OverlapParams.new()
+        clearanceOverlap.FilterType = params.FilterType
+        clearanceOverlap.FilterDescendantsInstances = params.FilterDescendantsInstances
+        clearanceOverlap.RespectCanCollide = params.RespectCanCollide
+        clearanceOverlap.CollisionGroup = params.CollisionGroup
+        clearanceOverlap.MaxParts = 1
+    end
 
     local function groundAt(point)
         return workspace:Raycast(point + Vector3.yAxis, -2 * Vector3.yAxis, params)
@@ -346,8 +359,17 @@ function Terrain.new(Motion, options)
 
         local center = ground + Vector3.yAxis * ((castBottom + height) / 2)
         local sweep = hit.Position - ground
-        if sweep.Magnitude > 0 and workspace:Blockcast(CFrame.new(center), castSize, sweep, params) then
-            return nil, nil, "Obstacle intersects the walking clearance"
+        if sweep.Magnitude > 0 then
+            -- A shape cast can miss an obstacle already touching the sweep at its start.
+            local obstruction = workspace:Blockcast(CFrame.new(center), castSize, sweep, params)
+            if obstruction or (clearanceOverlap
+                and #workspace:GetPartBoundsInBox(CFrame.new(center + sweep), castSize, clearanceOverlap) > 0) then
+                return nil, nil, "Obstacle intersects the walking clearance"
+            end
+        end
+        if options.canMove then
+            local allowed, reason = options.canMove(ground, hit.Position)
+            if not allowed then return nil, nil, reason or "The motion constraint blocked the next step" end
         end
         self._ground = hit
         return hit.Position + Vector3.yAxis * (groundOffset / hit.Normal.Y), hit.Normal, nil, sweep.Magnitude

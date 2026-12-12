@@ -84,6 +84,41 @@ local function buildPathFixtures(arena, origin)
     }
 end
 
+local function buildStudFixtures(arena, origin)
+    local group = folder(arena, "Stud Coverage Fixtures")
+    local function crate(name, offset, missingSlot)
+        local model = Instance.new("Model")
+        model.Name = name
+        model:SetAttribute("StudAsset3DKind", "inanimate")
+        model.Parent = group
+        local shell = block(model, "Shell", Vector3.new(2, 2, 2),
+            CFrame.new(origin + Vector3.new(offset, 2.5, 23)), blockerColor, true)
+        shell.BottomSurface = Enum.SurfaceType.Smooth
+        shell:SetAttribute("StudAsset3DGridBottom", Vector3.new(1, 0.6, 0.15))
+        for _, slot in ipairs({
+            Vector3.new(-0.5, -1.075, -0.5), Vector3.new(0.5, -1.075, -0.5),
+            Vector3.new(-0.5, -1.075, 0.5), Vector3.new(0.5, -1.075, 0.5),
+        }) do
+            if slot ~= missingSlot then
+                local stud = block(shell, "Bottom Stud", Vector3.new(0.6, 0.15, 0.6),
+                    shell.CFrame * CFrame.new(slot), blockerColor, false)
+                for _, face in ipairs(Enum.NormalId:GetEnumItems()) do
+                    stud[face.Name .. "Surface"] = Enum.SurfaceType.Smooth
+                end
+                stud:SetAttribute("StudAsset3DStudFace", "Bottom")
+            end
+        end
+        return model, shell
+    end
+    local missingSlot = Vector3.new(0.5, -1.075, 0.5)
+    local clean, cleanShell = crate("Complete Stud Coverage", 27)
+    local missing, missingShell = crate("Missing Underside Stud", 33, missingSlot)
+    return {
+        clean = {model = clean, shell = cleanShell},
+        missing = {model = missing, shell = missingShell, slot = missingSlot},
+    }
+end
+
 local function buildMotionFixture(group, label, start, bodyColor)
     local rig = Instance.new("Model")
     rig.Name = label
@@ -132,6 +167,7 @@ local function buildStudioQAArena(origin)
     model.WorldPivot = CFrame.new(origin)
     local course = buildCourse(model, origin)
     local paths = buildPathFixtures(model, origin)
+    local studFixtures = buildStudFixtures(model, origin)
     local motionGroup = folder(model, "Planted Foot Fixtures")
     block(motionGroup, "Contact Floor", Vector3.new(14, 1, 8),
         CFrame.new(origin + Vector3.new(3, -0.5, -17)), floorColor, true)
@@ -145,6 +181,7 @@ local function buildStudioQAArena(origin)
         model = model,
         course = course,
         path = paths,
+        studs = studFixtures,
         motion = {planted = planted, slide = slide},
         runMotion = function(checker, scenario)
             assert(model.Parent == workspace, "Build an active Studio QA arena first")

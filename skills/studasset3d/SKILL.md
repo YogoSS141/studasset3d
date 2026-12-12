@@ -6,7 +6,7 @@ license: MIT
 
 # studasset3d
 
-Invoke `studasset3d` through your agent's skill picker or command, followed by the asset brief. Treat the brief as asset requirements. This workflow uses Voxel for every new asset.
+Use `$studasset3d [asset brief]` in Codex or select **studasset3d** in OpenBot's skill picker. Treat the brief as asset requirements. This workflow uses Voxel for every new asset.
 
 ## Ask before building
 
@@ -28,12 +28,12 @@ Use **Voxel** for new builds in Roblox Studio and Blender. Shape the asset with 
 
 ## Use the selected tool
 
-- **Roblox Studio** — Work in the intended open place in Edit mode. Reuse the same Studio instance and place for all checks in the task. If the target is missing, ask before launching Studio or opening a different place. Use native Parts or supported Studio modeling tools that can produce the selected silhouette. Read [the Studio builder](references/studio-builder.md) for stepped and block-based builds, and use its script if the asset fits an integer grid. For a custom mesh created in Studio, verify that the chosen method produces the intended editable asset and check whether the mesh persists in the place. If the available Studio tools cannot achieve the requested result, explain the limitation and ask before simplifying the design or switching to Blender. Confirm the target hierarchy, check name collisions, then verify the asset in Explorer and the viewport. If Studio is inaccessible and the user asks for a script, give the script and identify which checks still need to be run.
+- **Roblox Studio** — Work in the intended open place in Edit mode. Reuse the intended place for routine asset checks. For an authorized portability test, open a separate unpublished place. If the target is missing, ask before launching Studio or opening a different place. Use native Parts or supported Studio modeling tools that can produce the selected silhouette. Read [the Studio builder](references/studio-builder.md) for stepped and block-based builds, and use its script if the asset fits an integer grid. For a custom mesh created in Studio, verify that the chosen method produces the intended editable asset and check whether the mesh persists in the place. If the available Studio tools cannot achieve the requested result, explain the limitation and ask before simplifying the design or switching to Blender. Confirm the target hierarchy, check name collisions, then verify the asset in Explorer and the viewport. If Studio is inaccessible and the user asks for a script, give the script and identify which checks still need to be run.
 - **Blender** — Build in Blender and save an editable `.blend`. Read [the Blender route](references/blender-route.md) for geometry, materials, and verification. Export or import into Studio only when the user requests it. Verify each requested deliverable.
 
 ## Use the stud reference
 
-Apply visible square studs to every new 3D asset in Blender and Roblox Studio, unless the user requests a smooth finish. Match the beveled square studs on the native Plastic Parts in Place5's PetAnimals collection when that reference is available. Use the [square stud atlas](assets/stud-normal-atlas.png) for a portable mesh finish. For props, environment pieces, and plants, apply evenly spaced square studs on every side: front, back, left, right, top, and underside. Fit complete studs wherever the face can support them. For living creatures and characters, apply studs to broad exposed upward surfaces such as crowns, ears, and backs. Keep eyes, mouths, and fine facial details smooth. On native Studio Parts, follow the [Studio surface pass](references/studio-builder.md#apply-and-check-studs). For Blender and imported meshes, follow the [Blender texture pass](references/blender-route.md#apply-and-check-stud-textures). Inspect the finish from a three-quarter angle in the destination app before delivery. For props, environment pieces, and plants, also inspect the opposite sides and underside.
+Apply visible square studs to every new 3D asset in Blender and Roblox Studio, unless the user requests a smooth finish. Match the beveled square studs on the native Plastic Parts in Place5's PetAnimals collection when that reference is available. Use the [square stud atlas](assets/stud-normal-atlas.png) for a portable mesh finish. For inanimate assets and plants, apply evenly spaced square studs on every side: front, back, left, right, top, and underside. Fit complete studs wherever the face can support them. For living creatures and characters, apply studs to broad exposed upward surfaces such as crowns, ears, and backs. Keep eyes, mouths, and fine facial details smooth. On native Studio Parts, follow the [Studio surface pass](references/studio-builder.md#apply-and-check-studs). For Blender and imported meshes, follow the [Blender texture pass](references/blender-route.md#apply-and-check-stud-textures). Inspect the finish from a three-quarter angle in the destination app before delivery. For inanimate assets and plants, also inspect the opposite sides and underside.
 
 For a VoxelPlesiosaurus-style comparison, read [the Studio example](references/voxel-plesiosaurus.md) when the user asks for that example or house style.
 
@@ -45,19 +45,21 @@ For a Roblox Studio fence with connected sections, use the [modular kit and seam
 
 For a fence described by an XZ path, preview the layout, check blocked bays or gate swings, and assemble it with the [grid fence workflow](references/studio-fence-grid.md). For outdoor walkway modules, use the [footpath workflow](references/studio-path-grid.md) to preview seams and level support, then recheck and install the layout as one undoable Studio action.
 
-For ramps and stair treads on a supported slope, use the [graded walkway workflow](references/studio-graded-walkway.md) and test the completed route with an avatar.
+For ramps, stair treads, and landings that join graded runs, use the [graded walkway workflow](references/studio-graded-walkway.md) to mark overhead clearance problems. Preview optional guardrails along exposed elevated edges, then test each connected route with the intended avatar.
 
 1. Set scale, front, pivot, palette, and static or animated intent from the brief and project conventions. Check available reference views for silhouette and proportions. Preserve an existing rig, pivot, and scale when editing unless the user requests a change.
 2. Block the silhouette first. Check front, side, and three-quarter views before detailing. Give editable components meaningful names. If motion is requested, set pivots and moving groups before detailing, then test the requested motion.
 3. Before delivery, check the result against the voxel style and the chosen reference, when available. Measure dimensions and inspect visual seams, unintended intersections, orientation, floor contact, materials, and collision where relevant. For native Parts, distinguish shared faces from overlapping volumes. For studded assets, verify that the pattern is visible on the intended surfaces before delivery. Report the exact Studio path or editable file and any verification still pending. Keep uploads, publishing, and saves to the scope the user authorized.
 
-For Roblox Studio build verification or an existing model inspection, use the [read-only asset inspector](references/studio-asset-inspection.md). Check the visible stud finish and any required Play Mode behavior separately. For repeatable walkway and paw-contact tests, run the [Studio QA panel](references/studio-qa-arena.md#run-the-arena-checks-from-a-studio-panel) or use the arena directly.
+For Roblox Studio build verification or an existing model inspection, use the [read-only asset inspector](references/studio-asset-inspection.md). Check the visible stud finish with the [Studio stud checker](references/studio-stud-checker.md) and test any required Play Mode behavior separately. For a requested repair to a declared authored grid, inspect the selected model in Asset QA, preview the proposed corrections, then apply and verify them as one Undo action. For repeatable walkway and paw-contact tests, run the [Studio QA panel](references/studio-qa-arena.md#run-the-arena-checks-from-a-studio-panel) or use the arena directly.
+
+For a model the user wants to reuse in another place, prepare a [portable Studio asset package](references/studio-asset-package.md). Reimport the local model file and check its studs, connections, and editable clips as applicable.
 
 For a requested vertical placement repair on a flat Studio support, follow the [floor placement workflow](references/studio-floor-repair.md).
 
 When changing the Studio inspector, follow the [inspector verification procedure](references/studio-asset-inspection.md#verify-changes-to-the-inspector).
 
-For maintenance, use the [skill checks](references/skill-checks.md) to verify the setup questions, repair scope, and fallback for agents without Studio access.
+For maintenance, use the [skill checks](references/skill-checks.md) to verify the setup questions, repair scope, and fallback for agents without Studio access. In Studio, use [Run Release Checks](references/studio-qa-arena.md#run-the-arena-checks-from-a-studio-panel) to run the stud, walkway, and paw-contact fixtures together.
 
 ## Animation
 
@@ -65,7 +67,7 @@ For requested animation, follow the [animation workflow and examples](references
 
 For slipping paws on turns, use [planted paw locking](references/studio-paw-lock.md) and compare each planted window against the uncorrected gait.
 
-For a shared NPC, use the [multiplayer motion workflow](references/studio-multiplayer-npc.md). For other gaits, use the [bulldog turn and rabbit landing checks](references/studio-gait-cases.md) inside the Studio QA panel or with the supplied procedural fixtures.
+For a shared NPC, use the [multiplayer motion workflow](references/studio-multiplayer-npc.md). For two animals passing, three animals queueing at one bay, or four animals using two bays on an authored narrow route, use the [passing bay workflow](references/studio-animal-passing.md). For other gaits, use the [bulldog turn and rabbit landing checks](references/studio-gait-cases.md) inside the Studio QA panel or with the supplied procedural fixtures.
 
 After finishing and verifying a new asset, show or summarize the result.
 

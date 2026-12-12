@@ -1,4 +1,4 @@
-# Reproduce path seams and foot slides in Studio
+# Run StudAsset3D release checks in Studio
 
 Load the [QA arena builder](../scripts/build-studio-qa-arena.luau) as a ModuleScript or wrap its source in a function expression in the Command Bar. Loading it returns `buildStudioQAArena(origin)`. Call the function with a clear world-space `Vector3` in the open place. Its Y coordinate is the level surface. The arena occupies offsets X −6 to 40, Y −2 to 4, and Z −21 to 33 from that origin. Leave clearance around the footprint for your test rig and camera.
 
@@ -6,7 +6,7 @@ The builder adds `Workspace.__StudAsset3DQAArena` and returns the model as `aren
 
 ## Run the arena checks from a Studio panel
 
-Place the [panel source](../scripts/create-studio-qa-panel.luau), the arena builder, the [path helper](../scripts/preview-path-grid.luau), and the [motion checker](../scripts/check-animal-motion.luau) in ModuleScripts under a local Studio plugin Script. The panel creates its own temporary arena. Pick a clear origin and remove any earlier arena through its own cleanup first.
+Place the [panel source](../scripts/create-studio-qa-panel.luau), the arena builder, the [path helper](../scripts/preview-path-grid.luau), and the [motion checker](../scripts/check-animal-motion.luau) in ModuleScripts under a local Studio plugin Script. Include the [stud checker](../scripts/check-studio-studs.luau) as `CheckStudioStuds` to enable the stud fixtures and selected asset controls. The panel creates its own temporary arena. Pick a clear origin and remove any earlier arena through its own cleanup first.
 
 ~~~luau
 local createPanel = require(script.CreateStudioQAPanel)
@@ -14,10 +14,13 @@ createPanel(plugin, {
     build = require(script.BuildStudioQAArena),
     preview = require(script.PreviewPathGrid),
     checker = require(script.CheckAnimalMotion),
+    studChecker = require(script.CheckStudioStuds),
 }, Vector3.new(160, 0, 100))
 ~~~
 
-In Edit Mode open **Plugins → Asset QA** and click **Run Arena Checks**. The panel expects the clean walkway and stable paw to pass without findings. The gap, overlap, and sliding-paw fixtures pass when the check identifies the expected issue. Clicking a result selects the related panel or paw and frames the recorded location. Run again to rebuild the fixtures. Unloading the plugin removes the arena it created. This panel uses fixed test poses for repeatability. Use the terrain and motion workflows to verify a moving rig in Play Mode.
+Use **Inspect Selected Studs** to review a selected asset's declared coverage. Click a finding to frame its location, then use **Preview Stud Repair** and **Apply Stud Repair** to correct a supported authored grid. See the [stud repair workflow](studio-stud-checker.md#repair-an-authored-grid-in-asset-qa) for prerequisites and the Undo check.
+
+In Edit Mode open **Plugins → Asset QA** and click **Run Release Checks**. The full run checks a six-sided studded crate, a crate with a missing underside stud, three walkway layouts, and two paw-contact cases. The deliberately damaged fixtures pass when the checker finds the expected issue at the expected location. Click a result to frame the stud slot, walkway seam, or recorded paw position. Run again to rebuild the fixtures. Unloading the plugin removes the arena it created. Use the terrain and motion workflows to verify a moving rig in Play Mode.
 
 ## Walkway seams
 
