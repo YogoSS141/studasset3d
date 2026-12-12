@@ -1,6 +1,6 @@
-# Preview a modular footpath in Studio
+# Preview and assemble a modular footpath in Studio
 
-Use this workflow in Edit Mode to check a path of straight, corner, and optional end modules against one level support. Change the waypoints or templates and rerun the preview until the route fits.
+Use this workflow in Edit Mode to check a path of straight, corner, and optional end modules against one level support. Change the waypoints or templates and rerun the preview until the route fits, then assemble the path in Workspace.
 
 ## Prepare the modules
 
@@ -45,7 +45,7 @@ end
 
 The waypoints are integer XZ grid cells relative to `originXZ`. Each step places one module, including the first and last cells, and the example expands to five modules with a turn at the third cell. Supply an open route of up to 64 modules. Diagonal runs, zero-length runs, crossings, and retraced cells report an input error. `floor` is an anchored, collidable, level block Part in Workspace. The preview seats the template pivots at the floor top unless you supply `baseY` as a world height.
 
-Find the translucent modules under `Workspace.__StudAsset3DPathPreview`. Green bars mark passing seams. Red bars mark failed seams. Red regions mark support problems and overlaps, and red boxes highlight blocking parts. Rerun to replace the preview. Call `previewPathGrid(nil, "clearPreview")` to dismiss it. The preview model uses `Archivable = false`, and its geometry is anchored with collisions, touches, and queries disabled. This helper only creates previews. [Roblox Instance.Archivable](https://create.roblox.com/docs/reference/engine/classes/Instance#Archivable)
+Find the translucent modules under `Workspace.__StudAsset3DPathPreview`. Green bars mark passing seams. Red bars mark failed seams. Red regions mark support problems and overlaps, and red boxes highlight blocking parts. Rerun to replace the preview. Call `previewPathGrid(nil, "clearPreview")` to dismiss it. You can put the preview under a Workspace Folder or Model with `spec.previewParent`. To clear that preview, pass the same `previewParent` in the spec. The preview model uses `Archivable = false`, and its geometry is anchored with collisions, touches, and queries disabled. [Roblox Instance.Archivable](https://create.roblox.com/docs/reference/engine/classes/Instance#Archivable)
 
 The second return value is an array of issues. Each issue has `code`, `module` (the expanded cell index), `label`, `message`, `frame`, and `size`. Seam issues also include `nextModule` and the measured `distance` in studs. `module_overlap` includes `otherModule`, while `obstacle` includes `blockingPart` and `blockingPath`. Ground gap and penetration include `distance`.
 
@@ -61,9 +61,30 @@ The second return value is an array of issues. Each issue has `code`, `module` (
 
 The checks have a 0.01-stud tolerance. Part boundaries that only touch can form a valid seam. Obstacle checks use bounding boxes, so inspect marked irregular meshes in the viewport. Check Terrain, slopes, multiple floor heights, and avatar clearance separately. [Roblox WorldRoot.GetPartBoundsInBox](https://create.roblox.com/docs/reference/engine/classes/WorldRoot#GetPartBoundsInBox)
 
-## Check the preview
+## Assemble the route
+
+Call `previewPathGrid(spec, "apply")` with the same spec. Give the output a unique Workspace name in `spec.name` or use the default `StudAsset3DFootpath`. Assembly runs the support, seam, and obstacle checks again against the current scene and templates. If a check fails, the call returns `nil, issues, preview` and the refreshed preview marks the problems in red. If the checks pass, the call returns the assembled `Model` and an empty issue array, then dismisses the preview. An occupied output name reports an error.
+
+The assembled modules preserve the templates' collision settings, transparency, materials, studs, textures, and decorative descendants. Use Archivable templates and descendants, anchor every Part, and set the walk surface to collide. Assembly accepts static templates free of scripts, joints, and constraints. Studio's Undo command removes the assembled path in one step. [Roblox ChangeHistoryService](https://create.roblox.com/docs/reference/engine/classes/ChangeHistoryService)
+
+## Add Studio toolbar buttons
+
+Add two ModuleScripts as children of the local plugin Script. Name them `PreviewPathGrid` and `CreatePathGridToolbar` and give them the source of the [path helper](../scripts/preview-path-grid.luau) and [toolbar helper](../scripts/create-path-grid-toolbar.luau). In the plugin Script, define `spec` using the route example above and register the buttons. The toolbar starts its own Undo recording when placing the route. [Roblox Studio plugins](https://create.roblox.com/docs/studio/plugins)
+
+~~~luau
+local previewPathGrid = require(script.PreviewPathGrid)
+local createPathGridToolbar = require(script.CreatePathGridToolbar)
+
+createPathGridToolbar(plugin, previewPathGrid, function()
+    return spec
+end)
+~~~
+
+Click **Preview Path**, then **Assemble Path**. Assemble uses the last previewed waypoints and rechecks the current scene and templates. Click Preview Path again after editing the route or swapping templates.
+
+## Check preview and assembly
 
 1. Run the sample route on a clear, level floor large enough to contain the module footprints. Expect five modules, four green seam markers, and an empty issue list. Inspect the corner orientation and the source template's stud coverage underneath.
 2. Put an anchored test block at deck height in a straight module and rerun. Expect an `obstacle` naming the block and a red box. Move it above the module with a clear gap and rerun. The obstacle issue should clear.
 3. On temporary template copies, shorten the straight block along local X by 0.5 studs for a `seam_gap`, then lengthen it beyond the original size for `seam_overlap` and `module_overlap`. Restore the dimensions, then change `baseY` to 0.25 studs above the floor top for `ground_gap` or below the floor surface for `ground_penetration`. Move the route past the floor edge for `unsupported`.
-4. Clear the preview and remove the temporary test objects when finished.
+4. Restore the clear route and run Preview Path. Add a blocker after the green preview, then click Assemble Path. Expect a red marker for the new blocker and no placed model. Remove the blocker and click Assemble Path again. Expect one model containing the five modules with their original surfaces and collisions. Undo once to remove the entire model, then redo to restore it. Clear any remaining preview and remove the temporary test objects when finished.

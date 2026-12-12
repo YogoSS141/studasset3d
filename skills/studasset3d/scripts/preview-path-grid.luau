@@ -1,6 +1,7 @@
--- Load this helper in Studio Edit Mode, then call previewPathGrid(spec).
+-- Load this helper in Studio Edit Mode, then call previewPathGrid(spec, mode).
 local previewName = "__StudAsset3DPathPreview"
 local previewMarker = "StudAsset3DPathPreview"
+local defaultPathName = "StudAsset3DFootpath"
 local maxModules = 64
 local tolerance = 0.01
 local red = Color3.fromRGB(255, 52, 52)
@@ -57,12 +58,13 @@ local function isContainer(instance)
     return instance:IsA("Model") or instance:IsA("Folder")
 end
 
-local function validateTemplate(source, kind)
+local function validateTemplate(source, kind, applying)
     assert(typeof(source) == "Instance" and (isBlock(source) or source:IsA("Model")),
         "Supply a block Part or Model for " .. kind)
     assert(source.Archivable, kind .. " must be Archivable")
+    local surface = source
     if source:IsA("Model") then
-        local surface
+        surface = nil
         for _, child in ipairs(source:GetChildren()) do
             if child.Name == "WalkSurface" then
                 assert(not surface, kind .. " must have exactly one direct child named WalkSurface")
@@ -71,7 +73,17 @@ local function validateTemplate(source, kind)
         end
         assert(isBlock(surface), kind .. " must have a direct block Part named WalkSurface")
     end
+    if applying then
+        assert(surface.Anchored and surface.CanCollide, kind .. " walk surface must be anchored and collidable")
+    end
     for _, descendant in ipairs(source:GetDescendants()) do
+        if applying then
+            assert(descendant.Archivable, descendant:GetFullName() .. " must be Archivable to assemble an exact copy")
+            assert(not (descendant:IsA("LuaSourceContainer") or descendant:IsA("JointInstance")
+                or descendant:IsA("Constraint") or descendant:IsA("WeldConstraint")
+                or descendant:IsA("NoCollisionConstraint")),
+                descendant:GetFullName() .. " must be removed from the static path template before assembly")
+        end
         if descendant:IsA("BasePart") then
             assert(isBlock(descendant) and source:IsA("Model"),
                 kind .. " geometry must use block Parts inside a Model or Folder")
@@ -82,6 +94,9 @@ local function validateTemplate(source, kind)
                 parent = parent.Parent
             end
             assert(descendant.Archivable, descendant:GetFullName() .. " must be Archivable")
+            if applying then
+                assert(descendant.Anchored, descendant:GetFullName() .. " must be anchored to assemble a static path")
+            end
         end
     end
 end
@@ -157,7 +172,7 @@ local function drawMarker(anchor, label, frame, size, color, transparency)
     marker.Parent = anchor
 end
 
-local function assemblePreview(spec, kit, nodes, floorY, baseY, overlap)
+local function assembleLayout(spec, kit, nodes, floorY, baseY, overlap, applying)
     local floor, cellSize = spec.floor, spec.cellSize
     local modules, issues, validated = {}, {}, {}
     local anchor = Instance.new("Part")
@@ -188,7 +203,7 @@ local function assemblePreview(spec, kit, nodes, floorY, baseY, overlap)
         end
 
         if not validated[source] then
-            validateTemplate(source, kind)
+            validateTemplate(source, kind, applying)
             validated[source] = true
         end
         local label = string.format("%s %02d", kind, index)
@@ -197,7 +212,6 @@ local function assemblePreview(spec, kit, nodes, floorY, baseY, overlap)
         local clone = source:Clone()
         clone.Name = label
         clone.Parent = kit
-        stripInteractions(clone)
         clone:PivotTo(CFrame.new(center) * CFrame.Angles(0, yaw, 0))
         clone:SetAttribute("PathModule", index)
         clone:SetAttribute("PathKind", kind)
@@ -208,14 +222,12 @@ local function assemblePreview(spec, kit, nodes, floorY, baseY, overlap)
                 assert(part.CFrame.UpVector.Y > 0.999999
                     and math.max(math.abs(part.CFrame.RightVector.X), math.abs(part.CFrame.RightVector.Z)) > 0.999999,
                     part:GetFullName() .. " must be upright and grid-aligned relative to the template pivot")
-                makeInert(part)
-                part.Transparency = 0.45 + part.Transparency * 0.55
                 local box = bounds(part)
                 geometry[#geometry + 1] = box
                 envelope = envelope and {lo = envelope.lo:Min(box.lo), hi = envelope.hi:Max(box.hi)} or box
             end
         end
-        modules[index] = {label = label, index = index, center = center, deck = bounds(deck),
+        modules[index] = {label = label, index = index, center = center, deck = bounds(deck), clone = clone,
             geometry = geometry, envelope = envelope}
     end
 
@@ -333,20 +345,47 @@ local function assemblePreview(spec, kit, nodes, floorY, baseY, overlap)
             end
         end
     end
+    if applying and #issues == 0 then
+        anchor:Destroy()
+    else
+        for _, module in ipairs(modules) do
+            local clone = module.clone
+            stripInteractions(clone)
+            for _, part in ipairs(clone:IsA("Part") and {clone} or clone:GetDescendants()) do
+                if part:IsA("Part") then
+                    makeInert(part)
+                    part.Transparency = 0.45 + part.Transparency * 0.55
+                end
+            end
+        end
+    end
     return issues
 end
 
 local function previewPathGrid(spec, mode)
-    assert(game:GetService("RunService"):IsEdit(), "Preview the path in Studio Edit Mode")
-    assert(mode == nil or mode == "preview" or mode == "clearPreview", "Use preview or clearPreview")
-    local existing = workspace:FindFirstChild(previewName)
+    assert(game:GetService("RunService"):IsEdit(), "Use the path helper in Studio Edit Mode")
+    assert(mode == nil or mode == "preview" or mode == "apply" or mode == "clearPreview",
+        "Use preview, apply, or clearPreview")
+    assert(typeof(spec) == "table" or (spec == nil and mode == "clearPreview"),
+        "Supply a path preview specification")
+    local previewParent = spec and spec.previewParent
+    if previewParent == nil then previewParent = workspace end
+    assert(previewParent == workspace or (typeof(previewParent) == "Instance" and isContainer(previewParent)
+        and previewParent:IsDescendantOf(workspace)), "Supply a Folder or Model in Workspace as previewParent")
+    local existing = previewParent:FindFirstChild(previewName)
     local previous = existing and existing:IsA("Model") and existing:GetAttribute(previewMarker) == 1 and existing
     if mode == "clearPreview" then
         if previous then previous:Destroy() end
         return
     end
     assert(not existing or previous, "The path preview name is already in use")
-    assert(typeof(spec) == "table", "Supply a path preview specification")
+    local applying = mode == "apply"
+    local pathName = spec.name
+    if applying then
+        if pathName == nil then pathName = defaultPathName end
+        assert(typeof(pathName) == "string" and pathName:find("%S") and pathName ~= previewName,
+            "Supply a nonblank spec.name distinct from the preview name")
+    end
     local origin, cellSize, floor = spec.originXZ, spec.cellSize, spec.floor
     assert(typeof(origin) == "Vector2" and finite(origin.X) and finite(origin.Y), "Supply a finite Vector2 originXZ")
     assert(finite(cellSize) and cellSize > tolerance, "Supply cellSize greater than 0.01 studs")
@@ -363,19 +402,48 @@ local function previewPathGrid(spec, mode)
     overlap.BruteForceAllSlow = true
 
     local kit = Instance.new("Model")
-    kit.Name = previewName
-    kit.Archivable = false
-    kit:SetAttribute(previewMarker, 1)
     kit:SetAttribute("ModuleCount", #nodes)
-    local ok, issues = pcall(assemblePreview, spec, kit, nodes, floorY, baseY, overlap)
+    local ok, issues = pcall(assembleLayout, spec, kit, nodes, floorY, baseY, overlap, applying)
     if not ok then
         kit:Destroy()
         error(issues, 2)
     end
+
+    if applying and #issues == 0 then
+        if workspace:FindFirstChild(pathName) then
+            kit:Destroy()
+            error("A Workspace child already uses the path name " .. pathName, 2)
+        end
+        kit.Name = pathName
+        local history = game:GetService("ChangeHistoryService")
+        local started, recording = pcall(history.TryBeginRecording, history,
+            "StudAsset3DPathAssembly", "Assemble Footpath")
+        if not started or not recording then
+            kit:Destroy()
+            error(started and "Studio could not begin an undo recording for the path" or recording, 2)
+        end
+        local committed, failure = pcall(function()
+            kit.Parent = workspace
+            history:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
+        end)
+        if not committed then
+            pcall(history.FinishRecording, history, recording, Enum.FinishRecordingOperation.Cancel)
+            kit:Destroy()
+            error(failure, 2)
+        end
+        if previous then previous:Destroy() end
+        print(string.format("STUDASSET3D_PATH APPLIED %d module(s) to %s", #nodes, kit:GetFullName()))
+        return kit, issues
+    end
+
+    kit.Name = previewName
+    kit.Archivable = false
+    kit:SetAttribute(previewMarker, 1)
     kit:SetAttribute("IssueCount", #issues)
-    kit.Parent = workspace
+    kit.Parent = previewParent
     if previous then previous:Destroy() end
     print(string.format("STUDASSET3D_PATH PREVIEW %d module(s), %d issue(s)", #nodes, #issues))
+    if applying then return nil, issues, kit end
     return kit, issues
 end
 

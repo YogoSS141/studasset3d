@@ -8,6 +8,7 @@ local activeRoots = setmetatable({}, { __mode = "k" })
 local MAX_STEP = 1 / 120
 local MAX_FRAME = 0.25
 local MIN_BRAKING_DISTANCE = 0.00001
+local TERRAIN_START_TURN_TOLERANCE = math.rad(8)
 
 local function finite(value)
     return type(value) == "number" and math.abs(value) < math.huge
@@ -25,6 +26,10 @@ end
 
 local function approach(current, target, change)
     return current + math.clamp(target - current, -change, change)
+end
+
+local function horizontalDistance(a, b)
+    return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
 end
 
 local function updateMotion(self, dt)
@@ -55,6 +60,10 @@ local function updateMotion(self, dt)
                 brakingDistance = math.max(brakingDistance, math.min(remaining, MIN_BRAKING_DISTANCE))
                 local brakingSpeed = math.sqrt(2 * self._deceleration * brakingDistance)
                 desiredSpeed = math.min(self._maxSpeed, brakingSpeed) * alignment
+                if self._resolveSurface and self._speed == 0 and math.abs(angle - turn) > TERRAIN_START_TURN_TOLERANCE then
+                    -- Turn toward the new waypoint before stepping away from a safe foothold.
+                    desiredSpeed = 0
+                end
                 -- The closest point on this heading ends the step before it can move away from the goal.
                 travelLimit = remaining * alignment
             end
@@ -67,10 +76,24 @@ local function updateMotion(self, dt)
     self._speed = distance / dt
     if distance > 0 then
         -- Accumulate small substeps at full precision before writing the engine's Vector3.
-        self._x -= math.sin(self._yaw) * distance
-        self._z -= math.cos(self._yaw) * distance
-        self._position = Vector3.new(self._x, self._position.Y, self._z)
-        if self._goal and (self._goal - self._position).Magnitude <= self._arrivalRadius then
+        local x = self._x - math.sin(self._yaw) * distance
+        local z = self._z - math.cos(self._yaw) * distance
+        local position = Vector3.new(x, self._position.Y, z)
+        if self._resolveSurface then
+            local supported, normal, reason, surfaceDistance = self._resolveSurface(position, self._position)
+            if supported then
+                distance = surfaceDistance or (supported - self._position).Magnitude
+                position, self._surfaceNormal = supported, normal
+            else
+                distance, self._speed = 0, 0
+                position, x, z = self._position, self._x, self._z
+                self:ClearGoal()
+                self._blockedReason = reason or "No support"
+                hasDestination = false
+            end
+        end
+        self._x, self._z, self._position = x, z, position
+        if self._goal and horizontalDistance(self._goal, self._position) <= self._arrivalRadius then
             self._arrived = true
             self._speed = 0
             hasDestination = false
@@ -94,13 +117,16 @@ function Controller:SetGoal(position)
     end
     self._goal = goal
     self._arrived = remaining <= self._arrivalRadius
+    self._blockedReason = nil
 end
 
-function Controller:ClearGoal()
+function Controller:ClearGoal(stopImmediately)
     assert(not self._destroyed, "Controller has been destroyed")
     self._goal = nil
     self._arrived = false
     self._startRemaining = 0
+    self._blockedReason = nil
+    if self._resolveSurface and stopImmediately == true then self._speed = 0 end
 end
 
 function Controller:GetState()
@@ -120,15 +146,16 @@ function Controller:GetState()
         yaw = self._yaw,
         yawRate = self._yawRate,
         speed = self._speed,
-        remainingDistance = self._goal and (self._goal - self._position).Magnitude or nil,
+        remainingDistance = self._goal and horizontalDistance(self._goal, self._position) or nil,
         distance = self._distance,
         arrived = self._arrived,
         idleWeight = 1 - self._locomotionWeight,
         locomotionWeight = self._locomotionWeight,
         idlePhase = self._idlePhase,
-        locomotionPhase = (self._distance / self._stride) % 1,
+        locomotionPhase = (self._gaitDistance / self._stride) % 1,
         locomotionRate = self._locomotionRate,
         dt = self._dt,
+        blockedReason = self._blockedReason,
     }
 end
 
@@ -175,11 +202,20 @@ function Controller:_step(elapsed)
     end
     self._dt = dt
     self._yawRate = (self._yaw - startYaw) / dt
-    self._locomotionRate = distance / dt * self._locomotionDuration / self._stride
+    local gaitDistance = math.max(distance, math.abs(self._yaw - startYaw) * self._turnStepRadius)
+    self._gaitDistance += gaitDistance
+    self._locomotionRate = gaitDistance / dt * self._locomotionDuration / self._stride
 
     if self._position ~= startPosition or self._yaw ~= startYaw then
-        self._root.CFrame = CFrame.new(self._position)
-            * CFrame.Angles(0, self._yaw - self._startYaw, 0) * self._startRotation
+        if self._surfaceNormal then
+            local normal = self._surfaceNormal
+            local horizontal = CFrame.Angles(0, self._yaw, 0).LookVector
+            local tangent = horizontal - Vector3.yAxis * horizontal:Dot(normal) / normal.Y
+            self._root.CFrame = CFrame.lookAlong(self._position, tangent, normal) * self._surfaceLocalRotation
+        else
+            self._root.CFrame = CFrame.new(self._position)
+                * CFrame.Angles(0, self._yaw - self._startYaw, 0) * self._startRotation
+        end
     end
     if self._pose then
         local ok, reason = pcall(self._pose, self:GetState())
@@ -224,6 +260,7 @@ function Motion.new(options)
         "Create the controller on the server or specify ClientPreview for a client-created rig")
     assert(options.manual == nil or type(options.manual) == "boolean", "manual must be a boolean")
     assert(options.onDestroy == nil or type(options.onDestroy) == "function", "onDestroy must be a function")
+    assert(options.resolveSurface == nil or type(options.resolveSurface) == "function", "resolveSurface must be a function")
 
     local pose = options.pose
     local idleTrack, moveTrack = options.idleTrack, options.locomotionTrack
@@ -257,6 +294,7 @@ function Motion.new(options)
         _deceleration = numberOption(options, "deceleration", 12),
         _turnRate = numberOption(options, "turnRate", math.rad(240)),
         _turnResponse = numberOption(options, "turnResponse", 0.10),
+        _turnStepRadius = numberOption(options, "turnStepRadius", 0, true),
         _arrivalRadius = numberOption(options, "arrivalRadius", 0.025),
         _blendTime = numberOption(options, "blendTime", 0.22),
         _startDelay = numberOption(options, "startDelay", 0, true),
@@ -267,6 +305,8 @@ function Motion.new(options)
         _x = root.Position.X,
         _z = root.Position.Z,
         _startRotation = root.CFrame.Rotation,
+        _resolveSurface = options.resolveSurface,
+        _surfaceLocalRotation = CFrame.Angles(0, -yaw, 0) * root.CFrame.Rotation,
         _startYaw = yaw,
         _yaw = yaw,
         _yawRate = 0,
@@ -274,6 +314,7 @@ function Motion.new(options)
         _arrived = false,
         _speed = 0,
         _distance = 0,
+        _gaitDistance = 0,
         _locomotionWeight = 0,
         _locomotionRate = 0,
         _idlePhase = 0,

@@ -43,13 +43,15 @@ For multi-asset briefs, use the [matched asset set workflow](references/asset-se
 
 For a Roblox Studio fence with connected sections, use the [modular kit and seam checks](references/studio-fence-kit.md).
 
-For a fence described by an XZ path, preview the layout, check blocked bays or gate swings, and assemble it with the [grid fence workflow](references/studio-fence-grid.md). For outdoor walkway modules, use the [footpath preview](references/studio-path-grid.md) to inspect the seams and level support before placement.
+For a fence described by an XZ path, preview the layout, check blocked bays or gate swings, and assemble it with the [grid fence workflow](references/studio-fence-grid.md). For outdoor walkway modules, use the [footpath workflow](references/studio-path-grid.md) to preview seams and level support, then recheck and install the layout as one undoable Studio action.
+
+For ramps and stair treads on a supported slope, use the [graded walkway workflow](references/studio-graded-walkway.md) and test the completed route with an avatar.
 
 1. Set scale, front, pivot, palette, and static or animated intent from the brief and project conventions. Check available reference views for silhouette and proportions. Preserve an existing rig, pivot, and scale when editing unless the user requests a change.
 2. Block the silhouette first. Check front, side, and three-quarter views before detailing. Give editable components meaningful names. If motion is requested, set pivots and moving groups before detailing, then test the requested motion.
 3. Before delivery, check the result against the voxel style and the chosen reference, when available. Measure dimensions and inspect visual seams, unintended intersections, orientation, floor contact, materials, and collision where relevant. For native Parts, distinguish shared faces from overlapping volumes. For studded assets, verify that the pattern is visible on the intended surfaces before delivery. Report the exact Studio path or editable file and any verification still pending. Keep uploads, publishing, and saves to the scope the user authorized.
 
-For Roblox Studio build verification or an existing model inspection, use the [read-only asset inspector](references/studio-asset-inspection.md). Check the visible stud finish and any required Play Mode behavior separately.
+For Roblox Studio build verification or an existing model inspection, use the [read-only asset inspector](references/studio-asset-inspection.md). Check the visible stud finish and any required Play Mode behavior separately. For repeatable walkway and paw-contact tests, run the [Studio QA panel](references/studio-qa-arena.md#run-the-arena-checks-from-a-studio-panel) or use the arena directly.
 
 For a requested vertical placement repair on a flat Studio support, follow the [floor placement workflow](references/studio-floor-repair.md).
 
@@ -59,7 +61,11 @@ For maintenance, use the [skill checks](references/skill-checks.md) to verify th
 
 ## Animation
 
-For requested animation, follow the [animation workflow and examples](references/animation.md) and skip the opt-in. For animal animation, including revisions, read the [animal motion gallery](references/animal-motion-gallery.md) before choosing the idle, locomotion, transitions, and turns. Clarify the intended motion only when the brief leaves it open. For a compatible Studio rig, use the [reusable animal motion templates](references/animal-motion-templates.md) to start a walk, hop, sideways gait, or segmented motion. Use the [Play Mode motion checker](references/animal-motion-checker.md) for planted contacts and head-to-tail turn timing. For an unrigged grouped rabbit or crab, use the [Studio animal rig builder](references/studio-animal-rig.md) to preview and adjust joints before creating an editable Motor6D rig. For a moving destination on level ground, use the [animal motion controller](references/studio-animal-motion-controller.md).
+For requested animation, follow the [animation workflow and examples](references/animation.md) and skip the opt-in. For animal animation, including revisions, read the [animal motion gallery](references/animal-motion-gallery.md) before choosing the idle, locomotion, transitions, and turns. Clarify the intended motion only when the brief leaves it open. For a compatible Studio rig, use the [reusable animal motion templates](references/animal-motion-templates.md) to start a walk, hop, sideways gait, or segmented motion. Use the [Play Mode motion checker](references/animal-motion-checker.md) for planted contacts and head-to-tail turn timing. For an unrigged grouped rabbit or crab, use the [Studio animal rig builder](references/studio-animal-rig.md) to preview and adjust joints before creating an editable Motor6D rig. For a moving destination on level ground, use the [animal motion controller](references/studio-animal-motion-controller.md). For a ground-following animal that climbs a supported slope or needs to detour around an obstacle, use the [terrain motion workflow](references/studio-animal-terrain.md).
+
+For slipping paws on turns, use [planted paw locking](references/studio-paw-lock.md) and compare each planted window against the uncorrected gait.
+
+For a shared NPC, use the [multiplayer motion workflow](references/studio-multiplayer-npc.md). For other gaits, use the [bulldog turn and rabbit landing checks](references/studio-gait-cases.md) inside the Studio QA panel or with the supplied procedural fixtures.
 
 After finishing and verifying a new asset, show or summarize the result.
 
