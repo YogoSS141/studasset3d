@@ -25,7 +25,9 @@ For the three-scenario gate test, use `tool_timeout_sec = 360` in that section s
 | `check_selection` | Chooses the [model, flat or graded walkway, or editable clip check](studio-asset-inspection.md#choose-the-check-from-the-studio-selection). A valid clip starts a local playtest and returns to Edit Mode. |
 | `check_asset_folder` | [Checks the models in one selected Workspace folder](studio-asset-inspection.md#check-an-asset-folder) in Edit Mode. Returns totals and numbered findings. |
 | `focus_folder_finding` | Rechecks a chosen folder finding and frames it in Studio. Requires `studioId`, `scanId`, `assetIndex`, and `findingIndex` from the current results. |
-| `check_release_readiness` | [Summarizes the selected asset folder](studio-asset-inspection.md#check-release-readiness), including paired Blender import checks and pending visual checks. |
+| `check_release_readiness` | [Summarizes the selected asset folder](studio-asset-inspection.md#check-release-readiness), including paired Blender imports, current or locally saved graded walkway tests, and pending visual checks. |
+| `preview_walkway_retests` | [Lists stale walkway tests](studio-asset-inspection.md#retest-changed-walkways) in the selected folder and focuses the first runnable walkway in Edit Mode. |
+| `retest_walkway` | Runs one approved preview job using `studioId`, `previewId`, and `jobIndex`, then returns an updated release summary. |
 | `save_asset_baseline` | [Saves a version baseline](studio-asset-inspection.md#compare-asset-versions) of the selected Studio asset to a new local JSON. |
 | `compare_asset_version` | [Checks size, pivot, and attachment changes against a saved baseline](studio-asset-inspection.md#compare-asset-versions) and frames a change in the Studio viewport. |
 | `preview_stud_repair` | Shows [proposed stud additions or adjustments](studio-stud-checker.md#preview-and-apply-from-codex) on a selected model. |
@@ -37,6 +39,10 @@ For the three-scenario gate test, use `tool_timeout_sec = 360` in that section s
 | `apply_path_module_replacement` | Applies the current passing module preview on request with one Studio Undo action. Requires `studioId` and `previewId`. |
 | `preview_asset_package` | Shows [the proposed .rbxm package](studio-asset-package.md#preview-and-export-from-codex), including its suggested filename, contents, and any hosted asset links. |
 | `export_asset_package` | Writes the verified package on request. Requires `studioId`, `previewId`, and `output` as an absolute path to a new `.rbxm` file in an existing local directory. |
+| `preview_release_export` | [Previews ready .rbxm files](studio-asset-package.md#export-a-release-folder) with their destination names and lists skipped assets. |
+| `export_release_folder` | Exports the approved folder preview to its original `outputDirectory` using `studioId` and `previewId`. |
+| `preview_release_import` | [Verifies local .rbxm packages for the selected destination folder](studio-asset-package.md#import-release-packages-from-codex) and reports conflicts without placing models. |
+| `import_release_packages` | Places the verified models from the approved preview in one Undo action. Requires its `studioId` and `previewId`. |
 
 Select the asset in Studio and ask Codex `$studasset3d cek pilihan saya`, `$studasset3d pratinjau perbaikan stud`, or `$studasset3d pratinjau paket aset terpilih`. Pass the tool's optional `studio` field as the exact title or ID when more than one Studio session is connected. For package previews, keep the default `allow_hosted = false` until the user reviews the hosted Roblox asset links and asks to keep them. For Blender, select meshes in Object Mode and ask `$studasset3d cek aset Blender`.
 

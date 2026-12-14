@@ -72,21 +72,7 @@ local function sameFrame(first, second)
         and math.abs(angle) <= ANGLE_TOLERANCE
 end
 
-local function prepare(gradedTraversal, gradedChecker)
-    local selected = game:GetService("Selection"):Get()
-    if #selected ~= 3 then return invalid("Select one graded walkway Model and two gate BaseParts.") end
-    local model, parts = nil, {}
-    for _, instance in selected do
-        if instance:IsA("Model") and not model then
-            model = instance
-        elseif instance:IsA("BasePart") then
-            table.insert(parts, instance)
-        end
-    end
-    if not model or #parts ~= 2 then
-        return invalid("Select one graded walkway Model and two gate BaseParts.")
-    end
-
+local function prepareTargets(gradedTraversal, gradedChecker, model, parts)
     local gates = {}
     for _, part in parts do
         if not isIndependentGate(part) or part:IsDescendantOf(model) then
@@ -119,6 +105,39 @@ local function prepare(gradedTraversal, gradedChecker)
     return report
 end
 
+local function prepare(gradedTraversal, gradedChecker)
+    local selected = game:GetService("Selection"):Get()
+    if #selected ~= 3 then return invalid("Select one graded walkway Model and two gate BaseParts.") end
+    local model, parts = nil, {}
+    for _, instance in selected do
+        if instance:IsA("Model") and not model then
+            model = instance
+        elseif instance:IsA("BasePart") then
+            table.insert(parts, instance)
+        end
+    end
+    if not model or #parts ~= 2 then
+        return invalid("Select one graded walkway Model and two gate BaseParts.")
+    end
+
+    return prepareTargets(gradedTraversal, gradedChecker, model, parts)
+end
+
+local function prepareRetest(gradedTraversal, gradedChecker, model, snapshots)
+    local parts = {}
+    for _, role in ROLES do
+        local path = snapshots[role].path
+        local part = findGate(path)
+        local _, markerRole
+        if part then _, markerRole = closedMarker(part) end
+        if markerRole ~= role then
+            return invalid("Choose the " .. role .. " gate again: " .. table.concat(path, " / "))
+        end
+        table.insert(parts, part)
+    end
+    return prepareTargets(gradedTraversal, gradedChecker, model, parts)
+end
+
 local function resolve(gates)
     local resolved = {}
     for _, role in ROLES do
@@ -133,11 +152,11 @@ local function resolve(gates)
         end
         local marker, markerRole = closedMarker(part)
         if not marker or markerRole ~= role or not sameFrame(marker.WorldCFrame, closed) then
-            return nil, "The " .. role .. " gate's closed-pose Attachment was missing or changed."
+            return nil, "The " .. role .. " gate's closed-pose Attachment was missing or changed: " .. table.concat(snapshot.path, " / ")
         end
         resolved[role] = {part = part, open = open, closed = closed}
     end
     return resolved
 end
 
-return {prepare = prepare, resolve = resolve}
+return {prepare = prepare, prepareRetest = prepareRetest, resolve = resolve}

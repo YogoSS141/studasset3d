@@ -63,7 +63,16 @@ APPLY_PATH_REPLACEMENT = "apply_path_module_replacement"
 TEST_PATH_REPLACEMENT = "test_path_module_replacement"
 TEST_GRADED_WALKWAY = "test_graded_walkway"
 TEST_GATE_SCENARIOS = "test_gate_scenarios"
-ACTIONS = {"apply_stud_repair", "export_asset_package", APPLY_PATH_REPLACEMENT, TEST_PATH_REPLACEMENT}
+PREVIEW_RETESTS = "preview_walkway_retests"
+RETEST_WALKWAY = "retest_walkway"
+PREVIEW_RELEASE_EXPORT = "preview_release_export"
+EXPORT_RELEASE_FOLDER = "export_release_folder"
+PREVIEW_RELEASE_IMPORT = "preview_release_import"
+IMPORT_RELEASE_PACKAGES = "import_release_packages"
+ACTIONS = {"apply_stud_repair", "export_asset_package", APPLY_PATH_REPLACEMENT, TEST_PATH_REPLACEMENT,
+           RETEST_WALKWAY, EXPORT_RELEASE_FOLDER, IMPORT_RELEASE_PACKAGES}
+RELEASE_DIRECTORY_INPUT = {"type": "string", "minLength": 1,
+                           "description": "Absolute path to an existing local directory for the .rbxm files."}
 FOCUS_TOOL = "focus_folder_finding"
 RELEASE_TOOL = "check_release_readiness"
 FOLDER_TOOLS = {"check_asset_folder", FOCUS_TOOL, RELEASE_TOOL}
@@ -71,7 +80,8 @@ BASELINE_TOOL = "save_asset_baseline"
 VERSION_TOOL = "compare_asset_version"
 VERSION_TOOLS = {BASELINE_TOOL, VERSION_TOOL}
 STRUCTURED_REPORT_TOOLS = ACTIONS | FOLDER_TOOLS | VERSION_TOOLS | {
-    PREVIEW_PATH_REPLACEMENT, TEST_GRADED_WALKWAY, TEST_GATE_SCENARIOS,
+    PREVIEW_PATH_REPLACEMENT, TEST_GRADED_WALKWAY, TEST_GATE_SCENARIOS, PREVIEW_RETESTS,
+    PREVIEW_RELEASE_EXPORT, PREVIEW_RELEASE_IMPORT,
 }
 FOCUS_INPUTS = {
     "studioId": {**ACTION_INPUTS["studioId"], "description": "Exact Studio session ID from the folder results."},
@@ -96,8 +106,47 @@ TOOLS = {
     RELEASE_TOOL: (
         "--check-release",
         "Summarize release readiness for the selected Studio asset folder. Combines current Studio findings "
-        "with fresh measurements of any rigid imports paired earlier in this Studio session. Lists visual "
-        "checks still needed. Pass visual_reviewed only for exact model paths whose visual checks were completed.",
+        "with fresh measurements of paired rigid imports and graded avatar or gate tests. Rechecks the latest "
+        "locally saved results for a reopened place and flags changed paths or gates for retesting. Lists "
+        "visual checks still needed. Pass "
+        "visual_reviewed only for exact model paths whose visual checks were completed.",
+    ),
+    PREVIEW_RETESTS: (
+        "--preview-walkway-retests",
+        "Preview which graded walkway tests are stale in the selected Studio folder and why. Shows the "
+        "test mode, recorded gates, and cases that need manual setup. Present the jobs before asking the user "
+        "to approve them. This preview stays in Edit Mode.",
+    ),
+    RETEST_WALKWAY: (
+        "--retest-walkway",
+        "Execute one user-approved job from the active walkway retest preview. Requires the preview's Studio ID, "
+        "preview ID, and job number. Revalidates the targets, runs the avatar test, restores Edit Mode, "
+        "and refreshes release readiness for the selected folder. Run approved jobs sequentially. "
+        "Allow up to six minutes per gate job.",
+    ),
+    PREVIEW_RELEASE_EXPORT: (
+        "--preview-release-export",
+        "Preview portable .rbxm exports from the selected Studio asset folder. Shows ready models, final "
+        "filenames in the given local directory, and why other models are skipped. Only supply visual_reviewed "
+        "paths whose visual checks were completed on the current revision. Show the preview to the user.",
+    ),
+    EXPORT_RELEASE_FOLDER: (
+        "--export-release-folder",
+        "Export the user-approved release preview with its original Studio ID, preview ID, and output directory. "
+        "Rechecks release status and the models, verifies each package in Studio and locally, and writes only "
+        "the planned filenames. Existing files are protected. Run only after the user approves the preview.",
+    ),
+    PREVIEW_RELEASE_IMPORT: (
+        "--preview-release-import",
+        "Verify selected local StudAsset3D .rbxm packages without placing them. The destination must be one selected "
+        "Workspace Folder in Studio Edit Mode. Show model names, counts, name conflicts, package findings, and any "
+        "hosted dependencies to the user before asking whether to import.",
+    ),
+    IMPORT_RELEASE_PACKAGES: (
+        "--import-release-packages",
+        "Place only the approved verified packages from the active preview as one Studio Undo action. Requires "
+        "the same Studio session and selected destination Folder. Rechecks local file hashes and name conflicts. "
+        "Run only after the user approves this preview.",
     ),
     BASELINE_TOOL: (
         "--save-asset-baseline",
@@ -220,6 +269,11 @@ async def list_tools() -> list[types.Tool]:
             properties = dict(ACTION_INPUTS)
             if name == "export_asset_package":
                 properties["output"] = OUTPUT_INPUT
+            if name == EXPORT_RELEASE_FOLDER:
+                properties["outputDirectory"] = RELEASE_DIRECTORY_INPUT
+            if name == RETEST_WALKWAY:
+                properties["jobIndex"] = {"type": "integer", "minimum": 1, "maximum": 40,
+                                          "description": "One-based job number approved from the preview."}
             required = list(properties)
         else:
             properties = {"studio": STUDIO_INPUT}
@@ -241,7 +295,14 @@ async def list_tools() -> list[types.Tool]:
                 "default": False,
                 "description": "Keep hosted Roblox links only after the user reviews those dependencies and agrees.",
             }
-        if name == RELEASE_TOOL:
+        if name == PREVIEW_RELEASE_EXPORT:
+            properties["outputDirectory"] = RELEASE_DIRECTORY_INPUT
+            required = ["outputDirectory"]
+        if name == PREVIEW_RELEASE_IMPORT:
+            properties["files"] = {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1},
+                                   "description": "Absolute paths to the local StudAsset3D .rbxm files to verify."}
+            required = ["files"]
+        if name in {RELEASE_TOOL, PREVIEW_RELEASE_EXPORT}:
             properties["visual_reviewed"] = {
                 "type": "array", "items": {"type": "string", "minLength": 1},
                 "uniqueItems": True, "maxItems": 40,
@@ -259,7 +320,8 @@ async def list_tools() -> list[types.Tool]:
                          "required": required, "additionalProperties": False},
             outputSchema=REPORT_SCHEMA,
             annotations=types.ToolAnnotations(
-                readOnlyHint=name in {"check_asset_folder", RELEASE_TOOL},
+                readOnlyHint=name in {"check_asset_folder", RELEASE_TOOL, PREVIEW_RETESTS,
+                                      PREVIEW_RELEASE_EXPORT, PREVIEW_RELEASE_IMPORT},
                 destructiveHint=name in {"apply_stud_repair", APPLY_PATH_REPLACEMENT}, openWorldHint=False,
             ),
         ))
@@ -286,7 +348,10 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
                        "--studio=" + arguments["studioId"]]
         elif is_action:
             preview_id = UUID(arguments["previewId"])
-            command = [f"{flag}={preview_id}", "--studio=" + arguments["studioId"]]
+            if name == RETEST_WALKWAY:
+                command = [flag, str(preview_id), str(arguments["jobIndex"]), "--studio=" + arguments["studioId"]]
+            else:
+                command = [f"{flag}={preview_id}", "--studio=" + arguments["studioId"]]
             if name == "export_asset_package":
                 output = arguments["output"]
                 if not Path(output).is_absolute():
@@ -297,19 +362,26 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
                 argument = "output" if name == BASELINE_TOOL else "baseline"
                 command = [flag + "=" + arguments[argument]]
                 command.extend("--focus-attachment=" + part for part in arguments.get("focus_attachment", []))
+            elif name == PREVIEW_RELEASE_IMPORT:
+                command = [f"{flag}={path}" for path in arguments["files"]]
             else:
                 command = [flag]
             if "studio" in arguments:
                 command.append("--studio=" + arguments["studio"])
             if name == "preview_asset_package" and arguments.get("allow_hosted"):
                 command.append("--allow-hosted")
-            if name == RELEASE_TOOL:
+            if name in {RELEASE_TOOL, PREVIEW_RELEASE_EXPORT}:
                 command.extend("--visual-reviewed=" + path for path in arguments.get("visual_reviewed", []))
             if name == PREVIEW_PATH_REPLACEMENT and "clearance_height" in arguments:
                 height = arguments["clearance_height"]
                 if not math.isfinite(height) or not 1 <= height <= 30:
                     raise ValueError("Use a headroom height from 1 to 30 studs.")
                 command.append(f"--clearance-height={height}")
+        if name in {PREVIEW_RELEASE_EXPORT, EXPORT_RELEASE_FOLDER}:
+            directory = arguments["outputDirectory"]
+            if not Path(directory).is_absolute():
+                raise ValueError("Choose an absolute path to an existing local output directory.")
+            command.append("--output-directory=" + directory)
         args = parser.parse_args(command)
         args.exact_studio_id = is_action or name == FOCUS_TOOL
         async with studio_lock:
@@ -378,7 +450,7 @@ def tool_result(report, *, check_error):
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=json.dumps(report, ensure_ascii=False))],
         structuredContent=report,
-        isError=check_error and report["status"] in ("ERROR", "INVALID", "BLOCKED"),
+        isError=check_error and report["status"] in ("ERROR", "INVALID", "BLOCKED", "PARTIAL_EXPORT"),
     )
 
 

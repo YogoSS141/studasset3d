@@ -40,11 +40,18 @@ local function inspectSafely(inspectModel, model)
     return {status = "ERROR", reason = tostring(report)}
 end
 
-local function scan(inspectModel, scanId, pairedMeasurement)
+local function scan(inspectModel, options, pairedMeasurement, traversalEvidence)
+    local scanId = options.scanId
     local selection = game:GetService("Selection"):Get()
     local folder = selection[1]
     if #selection ~= 1 or not folder:IsA("Folder") or not folder:IsDescendantOf(workspace) then
         return invalid("Select one asset Folder under Workspace in Edit Mode.")
+    end
+    if options.retestPreviewId then
+        local retest = _G.StudAsset3DWalkwayRetests
+        if not retest or retest.id ~= options.retestPreviewId or retest.folder ~= folder then
+            return invalid("Select the original retest folder to refresh its release readiness.")
+        end
     end
 
     local folders, models, ignored = {folder}, {}, 0
@@ -75,7 +82,7 @@ local function scan(inspectModel, scanId, pairedMeasurement)
             shown[findingIndex] = findings[findingIndex]
         end
         local asset = {
-            path = model:GetFullName(), status = report.status, route = report.route, reason = report.reason,
+            path = model:GetFullName(), name = model.Name, status = report.status, route = report.route, reason = report.reason,
             findings = shown, omittedFindings = math.max(0, total - #shown),
         }
         if pairedMeasurement then
@@ -88,6 +95,12 @@ local function scan(inspectModel, scanId, pairedMeasurement)
             asset.reviewCoverageComplete = #findings == total
             local ok, comparison = pcall(pairedMeasurement, model)
             asset.importPair = if ok then comparison else {reason = "Studio could not remeasure the paired import."}
+        end
+        if traversalEvidence and report.route == "graded_path" then
+            local ok, evidence = pcall(traversalEvidence.review, model)
+            asset.traversalPath = traversalEvidence.workspacePath(model)
+            asset.traversalCheck = if ok and type(evidence) == "table" and type(evidence.status) == "string" then evidence
+                else {status = "INCOMPLETE", reason = "Studio could not verify the avatar traversal evidence."}
         end
         assets[index] = asset
         totals[report.status] += 1
@@ -181,7 +194,7 @@ local function focus(inspectModel, options)
     return {status = "FOCUSED", model = asset.path, finding = current, exactLocation = position ~= nil, marked = marked}
 end
 
-return function(inspectModel, options, pairedMeasurement)
+return function(inspectModel, options, pairedMeasurement, traversalEvidence)
     if options.assetIndex then return focus(inspectModel, options) end
-    return scan(inspectModel, options.scanId, pairedMeasurement)
+    return scan(inspectModel, options, pairedMeasurement, traversalEvidence)
 end

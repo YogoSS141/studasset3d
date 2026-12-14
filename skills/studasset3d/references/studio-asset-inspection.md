@@ -55,10 +55,14 @@ python scripts/inspect-studio-mcp.py --studio "<studioId>" --focus-folder-findin
 
 Select the asset folder in Studio Edit Mode and ask Codex `$studasset3d cek kesiapan rilis`. Use `check_release_readiness`. The summary runs the folder check and includes current Studio measurements against any Blender source [paired earlier in this Studio session](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp). Each comparison identifies its source, scale, pivot scope, and source measurement time. Run the paired check again if you edited the Blender source or reopened the place. Use the individual import check if a Blender asset has no paired result yet.
 
-- **Needs fix** means Studio or the paired import check found a measurable defect.
+- **Needs fix** means Studio, the paired import check, or a current avatar test found a measurable defect.
 - **Needs review** means a finding requires more evidence or an automated check could not complete. A rotation with an unknown front axis and an ambiguous floor-contact measurement belong here.
 - **Needs visual review** means the remaining checks cover appearance. Follow the checklist for each model, including the underside of props and plants.
 - **Ready** means the checks that ran came back clear and the listed visual checks were completed on the current revision. Pass `visual_reviewed` with the exact model paths after those checks are confirmed. Repeat visual checks after changing the model.
+
+For a graded walkway, run the [avatar traversal test](studio-graded-walkway.md#test-avatar-traversal-in-play-mode) or the [automatic gate test](studio-graded-walkway.md#test-three-gate-scenarios) before checking the folder. The summary shows each walkway's current result and test date. The latest result for each test type is saved locally by Roblox place ID or the absolute place file path, and by the walkway's unique path under Workspace. Reopen the same place and run the summary to recheck the saved result against the live walkway and gates. A changed deck, authored route, gate pose, or gate collision configuration calls for retesting. A different place, a moved model, or a copied model at a new path needs its own result.
+
+Places without a verified full file path or Roblox place ID keep their results for the open Studio session. On Windows, persistent records are written under `%LOCALAPPDATA%/StudAsset3D/traversal-history`. An incomplete run still needs review. A passing gate suite counts the expected blockages when both gates are closed as a successful check.
 
 The report also includes the folder scan ID, so `focus_folder_finding` can frame its Studio findings. Use the [package preview and export workflow](studio-asset-package.md#preview-and-export-from-codex) separately when an asset is ready to package.
 
@@ -68,6 +72,14 @@ CLI example with one completed visual review.
 python scripts/inspect-studio-mcp.py --check-release
 python scripts/inspect-studio-mcp.py --check-release --visual-reviewed "Workspace.Asset Folder.Crate"
 ```
+
+## Retest changed walkways
+
+1. Keep one asset folder selected in Studio Edit Mode. Ask `$studasset3d uji ulang jalur berubah` or call `preview_walkway_retests` to list stale graded walkway tests. The preview shows the change, the previous test mode, and named gates for each runnable job. Studio focuses the first runnable walkway. Missing history and gates that can no longer be identified need manual setup.
+2. Show the jobs before asking for approval. Keep the folder selected. After the user approves, call `retest_walkway` once per approved job using its `jobIndex` and the same `studioId` and `previewId`. The tool checks that the walkway and gates still match the preview before Play starts. A preview expires after ten minutes of inactivity. Preview again if the approved targets change.
+3. Run the jobs in order and report the observed results and refreshed release summary. Gate tests use the current open and closed poses from the two recorded gate parts. Studio returns to Edit Mode after each job. For gate jobs, allow up to six minutes each.
+
+The CLI uses `--preview-walkway-retests` followed by `--retest-walkway PREVIEW_ID JOB_NUMBER --studio STUDIO_ID` for each approved job.
 
 ## Compare asset versions
 

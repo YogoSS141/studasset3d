@@ -69,6 +69,10 @@ For a folder of Roblox Studio assets, such as `$studasset3d cek folder ini`, use
 
 For a release readiness request, such as `$studasset3d cek kesiapan rilis`, use the [release readiness summary](references/studio-asset-inspection.md#check-release-readiness). Report measured defects, incomplete checks, and the visible checks still pending. Include comparisons against Blender sources already paired in the open Studio session. Use visual confirmations only for the current asset revision when the checks were completed.
 
+For graded walkways, include the latest current traversal or gate test and its date in the release summary. Saved places can reuse results from local history after reopening. If a test is missing or incomplete, or the tested walkway or gate configuration has changed, report that the walkway needs retesting.
+
+For `$studasset3d uji ulang jalur berubah`, use the [changed-walkway retest preview](references/studio-asset-inspection.md#retest-changed-walkways). Show the grounds for each retest and any manual setup in the selected folder before asking for approval. After approval, run the approved jobs in order using the same preview and report their updated release summary.
+
 To save a version baseline or compare a revision, such as `$studasset3d bandingkan versi aset`, use the [Studio asset version workflow](references/studio-asset-inspection.md#compare-asset-versions). Save a new baseline JSON when requested. Compare dimensions, pivot, and attachment transforms against the same named reference part, and show changed attachment locations in Studio.
 
 When the [optional StudAsset3D MCP server](references/studio-mcp-server.md) is connected, prefer its tools for selection checks and previews. Show the preview first. When the user explicitly requests the follow-up action, call `apply_stud_repair` or `export_asset_package` with the returned `studioId` and `previewId`. For export, include the intended absolute path to a new local `.rbxm` file. Otherwise use the matching CLI commands. Ask which place to use when several are connected and the intended place is unclear.
@@ -78,6 +82,10 @@ When the user asks specifically to inspect an asset's structure or studs, run th
 For Roblox Studio build verification or an existing model inspection, use the [read-only asset inspector](references/studio-asset-inspection.md). Check the visible stud finish with the [Studio stud checker](references/studio-stud-checker.md) and test any required Play Mode behavior separately. For a requested repair to a declared authored grid, inspect the selected model in Asset QA, preview the proposed corrections, then apply and verify them as one Undo action. For repeatable walkway and paw-contact tests, run the [Studio QA panel](references/studio-qa-arena.md#run-the-arena-checks-from-a-studio-panel) or use the arena directly.
 
 For a model the user wants to reuse in another place, prepare a [portable Studio asset package](references/studio-asset-package.md). For a selected model, use the [MCP package preview](references/studio-asset-package.md#preview-and-export-from-codex) to show the suggested filename, parts, joints, attachments, editable clips, and any hosted asset links. When the user requests export, write the verified package to the intended local `.rbxm` path. Reimport the local model file and check its studs, connections, and editable clips as applicable.
+
+For `$studasset3d ekspor aset siap rilis`, use the [folder release export](references/studio-asset-package.md#export-a-release-folder). Confirm visual checks for the current asset revisions, then show the proposed filenames and skipped assets from the selected folder. After the user approves, export the preview to its exact local directory and report the verified files.
+
+For `$studasset3d impor paket rilis`, use the [release import preview](references/studio-asset-package.md#import-release-packages-from-codex) with the local `.rbxm` paths and the destination Folder selected in Studio. Show the verified models, name conflicts, and hosted dependencies. After the user approves, import the verified copies, then review studs and connection points directly in the destination place.
 
 For a requested vertical placement repair on a flat Studio support, follow the [floor placement workflow](references/studio-floor-repair.md).
 

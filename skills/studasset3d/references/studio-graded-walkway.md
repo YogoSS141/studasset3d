@@ -172,6 +172,8 @@ Use one independent, anchored, collidable BasePart for each gate, outside the wa
 
 Select the walkway Model and both gate parts in Studio Explorer. Run `$studasset3d uji pintu otomatis` or call `test_gate_scenarios`. The tool runs all three gate states above in order in one temporary Play session. It moves the copied gates between attempts and checks the exact parts hit. It reports the outcomes for all 36 trips, including unexpected results and timeouts. When the final scenario matches the expected blockages, Studio marks the two impact locations. The gates' open poses in Edit Mode are checked again after Play ends.
 
+Completed graded walks and gate tests appear in the [release readiness summary](studio-asset-inspection.md#check-release-readiness). Reopening a saved place preserves locally recorded results. The summary rechecks the walkway and any tested gates before using them.
+
 ```powershell
 python scripts/inspect-studio-mcp.py --test-gate-scenarios
 ```

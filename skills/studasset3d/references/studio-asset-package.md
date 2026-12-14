@@ -16,7 +16,24 @@ python scripts/inspect-studio-mcp.py --export-package "<preview-id>" --output "C
 - If several Studio windows are connected, pass the same exact `--studio` name or ID for both commands.
 - Use `--allow-hosted` on the preview only after reviewing the hosted entries and deciding to keep their Roblox asset links. Those entries still require access in the destination place.
 - Export rechecks that the same model, placement, and package contents match the preview. Studio serializes a detached copy and reimports it for verification before the client writes the verified bytes. Choose a new filename if the destination exists.
-- Use **Import and verify** below to test the saved file in a destination place and check playback or modular fit where relevant.
+- Use [Import release packages from Codex](#import-release-packages-from-codex) to test the saved file in a destination place and check playback or modular fit where relevant.
+
+## Export a release folder
+
+1. Select one asset Folder in Studio Edit Mode. Ask `$studasset3d ekspor aset siap rilis` and give the intended existing local output directory. Confirm only the visible checks you completed on the current versions. Use `preview_release_export` with `outputDirectory` and the confirmed `visual_reviewed` model paths.
+2. Review the final filenames and the reasons each other model was skipped. Models must pass release readiness and the portable package check. The preview picks distinct filenames and adds a numeric suffix when a name is already taken. Keep the folder selected.
+3. After the user approves the list, call `export_release_folder` with its `studioId`, `previewId`, and `outputDirectory`. It rechecks release readiness and package contents, verifies every `.rbxm`, then writes the approved files without replacing any existing file. Preview again if the folder, approved models, or destination changed. If another process claims a filename during the final write, report any verified files already written.
+
+Use `--preview-release-export --output-directory DIRECTORY` and repeat `--visual-reviewed MODEL_PATH` for reviewed models in the CLI. To apply, use `--export-release-folder PREVIEW_ID --output-directory DIRECTORY --studio STUDIO_ID`.
+
+## Import release packages from Codex
+
+1. In the destination place, select one Folder under Workspace in Studio Edit Mode. Ask `$studasset3d impor paket rilis` and give the absolute paths to the local StudAsset3D `.rbxm` files. Use `preview_release_import` with the paths in `files` and the intended `studio` if several places are open.
+2. Review the verified model names, counts, hosted links, and skipped packages. An existing child with the same name blocks that file. If two packages contain the same model name, the first verified package gets that name. Studio checks the saved package fingerprint before any model enters the destination.
+3. After the user approves, call `import_release_packages` with the preview's `studioId` and `previewId`. Studio places the approved editable models at their saved positions and selects them. One Undo removes the batch. Preview again if a file changes, the selection changes, or another item takes a planned name.
+4. Check the studs, connection points, and any required gameplay in the destination. Hosted links still need access there.
+
+For the CLI, repeat `--preview-release-import PACKAGE_PATH` for each file. To place the models, use `--import-release-packages PREVIEW_ID --studio STUDIO_ID`.
 
 ## Prepare and export
 

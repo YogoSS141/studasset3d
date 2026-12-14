@@ -1,4 +1,4 @@
-"""Summarize current Studio checks and measurements against paired Blender sources."""
+"""Summarize Studio checks, paired Blender measurements, and avatar traversal evidence."""
 
 from collections import Counter
 from pathlib import Path
@@ -69,11 +69,18 @@ def summarize(scan, *, visual_reviewed=()):
                 not coverage_complete or not review_codes or bool(review_codes - VISUAL_STUDIO_FINDINGS)
             )
         )
+        traversal_status = None
+        if asset.get("route") == "graded_path":
+            traversal = asset.setdefault("traversalCheck", {
+                "status": "NOT_RUN", "reason": "Run an avatar traversal test for this walkway.",
+            })
+            traversal_status = traversal["status"]
+
         asset["visualChecks"] = visual_checks(asset)
         asset["visualReviewed"] = asset["path"] in confirmed
-        if asset["status"] == "ISSUE" or import_status == "ISSUE":
+        if "ISSUE" in (asset["status"], import_status, traversal_status):
             readiness = "NEEDS_FIX"
-        elif studio_needs_review or import_needs_review:
+        elif studio_needs_review or import_needs_review or traversal_status not in {None, "PASS"}:
             readiness = "NEEDS_REVIEW"
         elif not asset["visualReviewed"]:
             readiness = "NEEDS_VISUAL_REVIEW"
