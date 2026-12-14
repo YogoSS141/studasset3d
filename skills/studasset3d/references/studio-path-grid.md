@@ -82,6 +82,31 @@ Green bars mark matching seams. Red bars mark gaps, overlaps, lateral offsets, o
 
 This check covers assembled grid paths with upright, grid-aligned block decks. For ramps or stairs, use the [graded walkway workflow](studio-graded-walkway.md). The overhead query uses part bounding boxes. Check Terrain overhangs and actual avatar movement in Play Mode. [Roblox spatial query documentation](https://create.roblox.com/docs/reference/engine/classes/WorldRoot#GetPartBoundsInBox)
 
+## Preview a single module replacement
+
+1. In Studio Edit Mode, select one installed `PathModule` in a flat grid path and one separate static replacement template. The template uses an anchored, collidable block Part or a Model with an anchored, collidable block named `WalkSurface`. Set its pivot to the corresponding point on the deck.
+2. Ask Codex `$studasset3d pratinjau ganti modul jalur`. Call `preview_path_module_replacement`. The proposed blocks appear at the installed module's pivot. The tool checks neighboring seams and deck height, headroom, collidable overlaps in Workspace, and names, positions, and directions of the installed module's attachments. Existing attachment names must match within 0.01 stud and 1°. Lower headroom and incompatible connections have red markers.
+3. Show the findings and the proposed module. When the preview passes and the user asks to apply, call `apply_path_module_replacement` with the returned `studioId` and `previewId`. Keep both items selected. The tool rechecks the slot and installs the previewed copy with the same module index, cell, name, and pivot as one Studio Undo action. A new preview is required if the selection, module, or template changes. Previews expire after five minutes. Known external joints, constraints, or object references to the installed module block the swap until those links are handled.
+
+The CLI uses the same preview and Apply actions.
+
+```powershell
+python scripts/inspect-studio-mcp.py --preview-path-module-replacement
+python scripts/inspect-studio-mcp.py --studio "<studioId>" --apply-path-module-replacement "<previewId>"
+```
+
+## Test avatar traversal before Apply
+
+1. Preview an interior module in an assembled flat grid path with a walkable neighbor on each end. Use uniquely named Workspace objects for the path and the template. Keep the same selection and use the passing preview before it expires.
+2. Ask Codex `$studasset3d uji lintas avatar`. Call `test_path_module_replacement` with the returned `studioId` and `previewId`. The test rechecks the preview, starts Play Mode, and fits the replacement only in the running copy. It copies the spawned avatar rig and uses its walk speed and collision groups. It drives the rig from the previous module through the replacement to the next module, then back through both seams with jumping disabled.
+3. Report both directions and the number of seams crossed. Each arrival must be grounded on the intended deck. The test can report stalls, collisions, and falls. It returns to Edit Mode and places a red marker at each failed direction's stopping point. A passing test leaves the current module in place until the user asks to Apply.
+
+The test follows the centers of three decks. The project's ordinary Play Mode scripts still run, so a door can block the route when it closes during play. Player-specific movement scripts, ramps, stairs, and endpoint modules are outside this test.
+
+```powershell
+python scripts/inspect-studio-mcp.py --studio "<studioId>" --test-path-module-replacement "<previewId>"
+```
+
 ## Add Studio toolbar buttons
 
 Add two ModuleScripts as children of the local plugin Script. Name them `PreviewPathGrid` and `CreatePathGridToolbar` and give them the source of the [path helper](../scripts/preview-path-grid.luau) and [toolbar helper](../scripts/create-path-grid-toolbar.luau). In the plugin Script, define `spec` using the route example above and register the buttons. The toolbar starts its own Undo recording when placing the route. [Roblox Studio plugins](https://create.roblox.com/docs/studio/plugins)

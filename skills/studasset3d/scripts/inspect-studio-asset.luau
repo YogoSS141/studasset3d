@@ -1,4 +1,5 @@
 -- Select one Model in Workspace and run this in the Studio Edit Mode Command Bar.
+local model, quiet = ...
 local prefix = "STUDASSET3D_INSPECT "
 local floorTolerance = 0.05
 local supportLimit = 12
@@ -11,10 +12,21 @@ local report = {
     findings = {},
 }
 
-local function log(category, status, details)
-    print(prefix .. category .. " status=" .. status .. " " .. details)
+local function output(message)
+    if not quiet then print(message) end
+end
+
+local function coordinates(vector)
+    return {vector.X, vector.Y, vector.Z}
+end
+
+local function log(category, status, details, part)
+    output(prefix .. category .. " status=" .. status .. " " .. details)
     if (status == "ISSUE" or status == "REVIEW") and #report.findings < 24 then
-        table.insert(report.findings, {category = category, status = status, detail = details})
+        table.insert(report.findings, {
+            category = category, status = status, detail = details,
+            path = part and part:GetFullName(), position = part and coordinates(part.Position),
+        })
     end
     if status == "ISSUE" then
         report.issues += 1
@@ -25,20 +37,22 @@ end
 
 local function finish(status)
     report.status = status
-    print(string.format("%sRESULT status=%s issues=%d reviews=%d", prefix, status, report.issues, report.reviews))
+    output(string.format("%sRESULT status=%s issues=%d reviews=%d", prefix, status, report.issues, report.reviews))
     return report
 end
 
 local runService = game:GetService("RunService")
 if not (runService:IsStudio() and runService:IsEdit()) then
-    print(prefix .. "INPUT Run in the Studio Edit Mode Command Bar.")
+    output(prefix .. "INPUT Run in the Studio Edit Mode Command Bar.")
     return finish("INVALID")
 end
 
-local selected = game:GetService("Selection"):Get()
-local model = selected[1]
-if #selected ~= 1 or not model:IsA("Model") or not model:IsDescendantOf(workspace) then
-    print(prefix .. "INPUT Select exactly one Model under Workspace.")
+if model == nil then
+    local selected = game:GetService("Selection"):Get()
+    if #selected == 1 then model = selected[1] end
+end
+if typeof(model) ~= "Instance" or not model:IsA("Model") or not model:IsDescendantOf(workspace) then
+    output(prefix .. "INPUT Select exactly one Model under Workspace.")
     return finish("INVALID")
 end
 
@@ -87,23 +101,25 @@ if counts.parts > 0 then
 end
 local pivot = model:GetPivot()
 local baseText = if counts.visible > 0 then string.format("%.3f", pivot.Position.Y - bottom) else "unavailable"
-print(string.format('%sMODEL path=%q boundsXYZ=%s pivotXYZ=%s pivotUpXYZ=%s pivotLookXYZ=%s pivotAboveVisibleBase=%s',
+output(string.format('%sMODEL path=%q boundsXYZ=%s pivotXYZ=%s pivotUpXYZ=%s pivotLookXYZ=%s pivotAboveVisibleBase=%s',
     prefix, model:GetFullName(), boundsText, vectorText(pivot.Position), vectorText(pivot.UpVector),
     vectorText(pivot.LookVector), baseText))
-print(string.format("%sCOUNTS parts=%d visible=%d meshParts=%d anchored=%d collidable=%d transparentCollidable=%d joints=%d bones=%d",
+output(string.format("%sCOUNTS parts=%d visible=%d meshParts=%d anchored=%d collidable=%d transparentCollidable=%d joints=%d bones=%d",
     prefix, counts.parts, counts.visible, counts.meshParts, counts.anchored, counts.collidable,
     counts.transparentCollidable, counts.joints, counts.bones))
 
 for _, joint in joints do
     local first, second = joint.Part0, joint.Part1
     local path = string.format("path=%q", joint:GetFullName())
+    local endpoint = if first and first:IsDescendantOf(model) then first
+        elseif second and second:IsDescendantOf(model) then second else nil
     if not (first and second) then
         local missing = if not first and not second then "Part0,Part1" elseif not first then "Part0" else "Part1"
-        log("JOINT", "ISSUE", path .. " missing=" .. missing)
+        log("JOINT", "ISSUE", path .. " missing=" .. missing, endpoint)
     elseif first == second then
-        log("JOINT", "ISSUE", path .. " reason=same_part_at_both_ends")
+        log("JOINT", "ISSUE", path .. " reason=same_part_at_both_ends", endpoint)
     elseif not first:IsDescendantOf(model) or not second:IsDescendantOf(model) then
-        log("JOINT", "REVIEW", string.format("%s reason=external_endpoint part0=%q part1=%q", path, first:GetFullName(), second:GetFullName()))
+        log("JOINT", "REVIEW", string.format("%s reason=external_endpoint part0=%q part1=%q", path, first:GetFullName(), second:GetFullName()), endpoint)
     end
 end
 
@@ -192,7 +208,7 @@ local function inspectSupport(entry)
     end
     table.insert(report.support, record)
     log("SUPPORT", status, string.format("part=%q collisionGroup=%q hits=%d/%d %s supports=%q reason=%s",
-        record.part, part.CollisionGroup, hits, #samples, gaps, table.concat(supports, ", "), reason))
+        record.part, part.CollisionGroup, hits, #samples, gaps, table.concat(supports, ", "), reason), part)
 end
 
 if counts.visible == 0 then

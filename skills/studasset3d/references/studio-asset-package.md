@@ -6,7 +6,7 @@ Use a native `.rbxm` model file for a studded prop, an animal with editable keyf
 
 In Roblox Studio Edit Mode, select one complete Model under Workspace and use the [local MCP connection](studio-asset-inspection.md#check-the-selection-from-codex). Ask `$studasset3d Preview a package of the selected asset.` The preview names the model, suggests an `.rbxm` filename, and counts parts, joints, attachments, editable clips, and keyframes. Review any issues and hosted asset references before requesting the export.
 
-Run the [MCP client](../scripts/inspect-studio-mcp.py) from the skill directory. Replace the quoted placeholders with the preview ID and the new file's path in an existing local directory.
+Use `preview_asset_package` and, after the user asks to save the shown package, `export_asset_package` from the [local MCP server](studio-mcp-server.md). Pass the preview's `studioId`, `previewId`, and the absolute output path. For the [CLI fallback](../scripts/inspect-studio-mcp.py), run these commands from the skill directory. Replace the placeholders with the preview ID and the new file's path in an existing local directory.
 
 ```powershell
 python scripts/inspect-studio-mcp.py --preview-package

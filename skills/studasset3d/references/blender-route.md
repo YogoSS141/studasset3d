@@ -7,6 +7,10 @@ Use when the user selects Blender. Deliver an editable .blend and export FBX onl
 3. Apply the [stud texture pass](#apply-and-check-stud-textures) before delivery, unless the user requests a smooth finish. Keep the editable material colors and pack the texture images.
 4. If FBX is requested, export only the target objects. If Studio import is also requested, check the import settings and result. In the [Studio Importer](https://create.roblox.com/docs/studio/importer), keep `Merge Meshes` off when the asset needs separate pieces. Verify where the importer will write or upload data before confirming. Read back actual dimensions and front direction. Inspect colors, splits, and alignment, and test rig motion if required. For animated rigs, also follow the [animated Studio import check](studio-animated-import.md). For skinned meshes with a flat vertex-color palette, run the [automatic Studio import check](studio-import-check.md).
 
+For a read-only report on selected Blender meshes, use the [Blender MCP inspection](blender-inspection.md). Check the measured geometry and image packing before reviewing the stud finish visually.
+
+After importing one rigid mesh, use the [paired Blender and Studio check](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp) to measure scale, direction, and pivot and check which texture channels arrived.
+
 ## Apply and check stud textures
 
 Match the beveled square cap on the native Plastic Parts in Place5's PetAnimals collection. The [square normal atlas](../assets/stud-normal-atlas.png) has a flat swatch in its left half and one beveled square stud in its right half. The [round stud reference](../assets/stud-reference.png) remains available when a brief calls for round studs. In Blender, load it as Non-Color, connect it through a tangent-space Normal Map node to Principled BSDF Normal, and pack the image into the blend file.

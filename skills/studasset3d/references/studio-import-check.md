@@ -1,5 +1,25 @@
 # Check a Blender import in Roblox Studio
 
+## Compare a selected rigid mesh over MCP
+
+Open Blender with the [updated StudAsset3D add-on](blender-inspection.md) and Roblox Studio with [Studio MCP enabled](studio-mcp-server.md). Select one rigid mesh in Blender **Object Mode** and its matching `MeshPart` in Studio **Edit Mode**. You can also select the Studio `Model` if it contains only that mesh. Its model pivot will be compared to the Blender object origin. Keep the selections in place until the report returns.
+
+Ask Codex `$studasset3d cek hasil impor Blender ke Studio` and specify the intended scale. Use `studs_per_unit=1` for a one-to-one transfer, or enter the scale you intended when exporting. Use `blender` and `studio` to identify the exact file or place when several are connected. The checker reads both selections and creates no import, upload, or asset edits. [Roblox scale and import settings](https://create.roblox.com/docs/art/blender#import-settings)
+
+- **Size and pivot.** Compare width, height, and depth in studs, and the pivot offset from the geometry center. Moving the whole mesh across the scene has no effect. The exact check uses vertex bounds, a Blender mesh upright along +Z with a cardinal front in the horizontal plane, and perpendicular local axes in Studio. Size differences greater than 0.02 stud or 1% of the expected dimension, whichever is larger, are flagged. The pivot threshold is 0.02 stud per axis.
+- **Direction.** Declare the Blender object's actual local front with the `StudAsset3DFrontAxis` custom property. In Studio, pass the observed local front as `studio_front` or use the same attribute on the `MeshPart`. Use signed axes such as `+Y` or `-Z`. Studio local up defaults to `+Y` and can be supplied through `studio_up` if the importer baked a different axis into the mesh. The expected transfer maps Blender world `(X, Y, Z)` to Studio world `(X, Z, -Y)`. For example, a Blender mesh facing world `+Y` should end up facing Studio world `-Z` under this convention. Verify the actual local axis from the mesh silhouette. Run the comparison before deliberately rotating the import in the place. The angular tolerance is 2 degrees. An absent front is reported for review.
+- **Materials.** Compare identifiable color, normal, roughness, and metalness image channels connected to the active Blender surface with those assigned in Studio. For a smooth asset use `studded=false`. Check flat and vertex colors, UV placement, and actual visible stud coverage in Studio. A channel assignment alone cannot establish that both images look the same. Merged or indirect materials can require review. [Roblox mesh texturing](https://create.roblox.com/docs/parts/meshes)
+
+`PASS` covers the automated measurements. `ISSUE` identifies a measured discrepancy or a Blender source finding. `REVIEW` identifies a check that needs more evidence or visual inspection. For skinned or animated imports, use the rig check below.
+
+The paired check remembers the measured Blender source for this import in the open Studio session. The [folder release summary](studio-asset-inspection.md#check-release-readiness) compares those values with the current Studio mesh. Run the paired check again after changing the Blender source. Select the single-mesh Model when you want to compare the model pivot.
+
+### Verify the paired check
+
+Use an asymmetric rigid mesh with an off-center origin and a packed normal map. Import it into a test place and select its single-mesh model to compare the model pivot. Verify the observed local front and the expected world direction. Once the comparison passes, test a temporary copy with a 25% size increase, 90-degree turn, pivot offset, and cleared normal map. Check that the report identifies each change. Omit the Studio front on an otherwise passing untagged mesh to verify that the report asks for review.
+
+## Check a skinned rig and its clips
+
 Use the automatic check for a Blender armature with named skinned meshes, flat Principled materials exported as vertex colors, and optional looping Actions. For a studded export with a baked base-color atlas, inspect the color and normal maps in Studio. The vertex palette check reads vertex swatches. The checker reads the source and the imported model in separate apps. It works with the standard import orientation used by the Bulldog example (Blender -Y forward and +Z up, armature origin as pivot).
 
 1. Export and import the rig as described in the [Blender guide](blender-route.md). Keep MeshParts separate and preserve all bones. Guide the Importer with a custom rig and **Keep Zero Influence Bones** if the root does not deform the mesh. Keep the imported clips in the Animation Editor's local save folder, `ServerStorage/RBX_ANIMSAVES/<model>`.

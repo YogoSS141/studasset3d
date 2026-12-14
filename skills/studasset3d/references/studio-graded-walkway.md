@@ -33,7 +33,7 @@ Set `clearanceCollisionGroup` to the registered collision group used by the avat
 
 ## Join runs at a flat landing
 
-For a layout with landings, supply `landings` and `runs` in place of `sections`. Each landing is a level square with the same width as the runs. The center gives the elevation of its top surface. By default East faces +X and South faces +Z. Set the landing's optional horizontal `heading` vector to rotate its East side. Each port is at its side's midpoint, half the path width from the center. Two adjacent ports form a turn. Three distinct ports form a T-junction.
+For a layout with landings, supply `landings` and `runs` in place of `sections`. Each landing is a level square with the same width as the runs. The center gives the elevation of its top surface. By default East faces +X and South faces +Z. Set the landing's optional horizontal `heading` vector to rotate its East side. Each port is at its side's midpoint, half the path width from the center. Two adjacent ports form a turn. Three distinct ports form a T-junction. Four distinct ports form a four-way junction.
 
 Supply at least one port on each run. Set `fromPort` when the first section starts at a landing and `toPort` when the final section ends at one. Run ends attached to a landing must meet its full edge, approach squarely, and meet the landing height within 0.015 studs. The grade can differ between the outer ends of the arms. A run can connect two landings by using both ports.
 
@@ -72,7 +72,7 @@ Use a support with a clear footprint through the landing corners and along each 
 | `port_height` | The run surface and landing meet at different elevations. |
 | `port_heading` | The run arrives at an angle or faces away from the required direction. |
 | `port_duplicate` | Multiple runs claim the same side. |
-| `landing_ports` | The sides fail to form a turn or a T-junction. |
+| `landing_ports` | The sides fail to form the authored turn, T-junction, or four-way junction. |
 | `deck_overlap` | Decks on different runs or landings overlap in both their top footprints and their 3D volumes. Surface contact at a shared edge and separate decks at different heights can pass this check. |
 | `unsupported`, `buried`, `obstacle` | The run or landing fails a support or obstacle check. |
 | `headroom` | An overhead obstacle intersects the avatar clearance above a section or landing. |
@@ -99,3 +99,79 @@ Test the headroom check on a flat 6-stud-wide section with its surface at Y = 0.
 To verify a custom collision group, keep the beam low and assign it to a registered test group that collides with `Default`. Configure the avatar's test group to collide with `Default` but pass through the beam group. Preview with that group in `clearanceCollisionGroup` and expect no `headroom` finding. Omit the option, or enable collisions between the two test groups, and expect the red marker and a failed Apply.
 
 In Play Mode, take the intended avatar from each arm through the landing to the other arms, following the run centerlines. Confirm both directions on ramps and stairs without jumping. For the beam fixture, walk underneath in both directions with the underside 7.5 studs above the deck. The avatar should pass without getting stuck or pushed aside. In a temporary Play session, lower the beam to the original height and repeat. A standing avatar taller than 2.8 studs should be blocked.
+
+
+## Check an assembled graded walkway from Codex
+
+In Studio Edit Mode, select the whole assembled walkway Model in Explorer and run
+`$studasset3d cek pilihan saya` or `$studasset3d cek jalur terpilih`. With the
+[local MCP server](studio-mcp-server.md), this runs `check_selection`. The CLI
+fallback is `python scripts/inspect-studio-mcp.py --check-path` from the skill
+directory. Add `--clearance-height 7` to the CLI check to match a taller avatar.
+
+The check rereads the placed blocks and reports gaps, excessive rises, short or
+missing stair treads, steep ramps, disconnected landing ports, collidable overhead
+obstacles, and sampled exposed edges without a fitted collision barrier. It marks
+findings in red and focuses the Studio camera on the first marker. The inspector
+leaves the walkway and the place's saved content alone.
+
+New walkways retain their clearance height, avatar collision group, grade limits,
+drop threshold, and landing connections when assembled. Older walkways made by
+the graded helper use the documented defaults and infer landing ports from nearby
+run ends. Keep their original deck names and `PathSection`, `PathRun`, and
+`PathLanding` attributes. Fewer decks than the recorded total produce a
+`missing_deck` finding, even if the check cannot identify the exact tread.
+If an earlier run was moved far from its landing, check
+the intended port against the original layout. Freehand meshes and custom rails
+require manual review. The drop check recognizes the helper's `Guardrails`
+folder and fitted collidable `Walk Barrier` parts.
+
+For a verification fixture, assemble the T-junction with its fitted guardrails
+and approach pads as described above. Run the check before and after these
+temporary changes:
+
+1. Lift one stair tread enough to exceed the configured riser height. Expect a
+   `step_high` finding at an affected seam.
+2. Add a block with its underside 2.8 studs above a clear deck. Expect
+   `headroom` with the obstructing part's path.
+3. Remove one fitted barrier at an exposed landing edge. Expect
+   `unguarded_drop` at that span. A connected port with a nearby deck should
+   stay clear.
+
+Revert the temporary changes and run the check again. Verify support, narrow or
+irregular edges, Terrain overhead, and avatar movement separately in Studio
+Play Mode when those checks are needed.
+
+## Test avatar traversal in Play Mode
+
+1. Select one assembled graded walkway Model in Studio Edit Mode. The test supports a two-ended route, one T-junction, or two T-junctions linked by a single corridor. The Edit Mode check verifies deck connections first. Resolve its findings before testing.
+2. Ask Codex `$studasset3d uji lintas jalur bertingkat`, `$studasset3d uji lintas simpang T`, or `$studasset3d uji lintas antar-simpang`. The [MCP tool](studio-mcp-server.md) `test_graded_walkway` starts a temporary Play Mode session in that Studio. It copies the spawned avatar's rig and walks through the center of each deck. Jumping is disabled, and at each checkpoint the avatar must be grounded on the intended deck at its authored elevation.
+3. Review crossings and missed decks for each trip. The test reports two trips for a two-ended route, six for a single T, and twelve for two connected T junctions. In the twelve-trip test, each endpoint label includes its landing and port. Trips stopped by the same object share one finding while retaining their individual results. Studio returns to Edit Mode and focuses on the Play Mode obstruction when there is a grouped finding. Other failures can show the avatar's stopping point. Each trip has up to 20 seconds of walking. A junction batch has a 55-second limit. Trips that run out of time are reported separately from physical failures.
+
+For a runtime fault check, close a gate after Play starts. A gate on one branch of a single T should block four trips and leave two open. A gate in the corridor between two T junctions should block eight trips and leave four within the individual junctions open. The copied rig uses its walk speed and collision groups. Check player-specific controls and larger junction networks manually.
+
+```powershell
+python scripts/inspect-studio-mcp.py --test-graded-walkway
+```
+
+## Test an alternate corridor
+
+Author two four-way landings. Connect them by two separate corridors, each with its own pair of ports. Each of the other two ports at each landing must lead to an outer endpoint. To build a rectangular detour around a straight corridor, use two turn landings and three runs. Select the entire assembled model in Edit Mode. Leave gates open in Edit Mode so the geometry passes the clearance check.
+
+Run `$studasset3d uji jalur cadangan antar-simpang` or call `test_graded_walkway`. Each of the eight inter-junction trips tries the corridor with the shortest total distance between deck centers first. If the avatar is blocked or stops making progress, the tester starts it again from the same endpoint and tries the second corridor. The four local trips walk directly through their own landing. Each attempt has up to 20 seconds of walking and the batch has up to 85 seconds. The report records both attempts when it retries. Studio groups repeated contact with the same gate and marks where the avatar hit it in Play Mode, including when the detour succeeds.
+
+| Gate state during Play | Expected result |
+| --- | --- |
+| Both open | Eight trips take the shorter corridor and four local trips pass. |
+| Shorter corridor shut | Eight trips reach the destination via the alternate corridor and four local trips pass. |
+| Both shut | Eight trips are blocked on both attempts and four local trips pass. |
+
+## Test three gate scenarios
+
+Use one independent, anchored, collidable BasePart for each gate, outside the walkway Model. Set each part's open pose in Edit Mode. Add an Attachment directly under the gate and place its world position and orientation where the gate's center and axes should be when closed. Name it `StudAsset3DPrimaryClosed` for the shorter corridor and `StudAsset3DAlternateClosed` for the other corridor. The Attachments distinguish the gates regardless of selection order. Leave automated door scripts idle during the test so StudAsset3D controls these two parts.
+
+Select the walkway Model and both gate parts in Studio Explorer. Run `$studasset3d uji pintu otomatis` or call `test_gate_scenarios`. The tool runs all three gate states above in order in one temporary Play session. It moves the copied gates between attempts and checks the exact parts hit. It reports the outcomes for all 36 trips, including unexpected results and timeouts. When the final scenario matches the expected blockages, Studio marks the two impact locations. The gates' open poses in Edit Mode are checked again after Play ends.
+
+```powershell
+python scripts/inspect-studio-mcp.py --test-gate-scenarios
+```

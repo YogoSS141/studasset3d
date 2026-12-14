@@ -8,9 +8,12 @@ if not runService:IsStudio() or not runService:IsEdit() then
     return encode({status = "INVALID", reason = "Run in Studio Edit Mode."})
 end
 
-local selected = game:GetService("Selection"):Get()
-local model = selected[1]
-if #selected ~= 1 or not model:IsA("Model") or not model:IsDescendantOf(workspace) then
+local model = checkedModel
+if model == nil then
+    local selected = game:GetService("Selection"):Get()
+    if #selected == 1 then model = selected[1] end
+end
+if typeof(model) ~= "Instance" or not model:IsA("Model") or not model:IsDescendantOf(workspace) then
     return encode({status = "INVALID", reason = "Select exactly one Model under Workspace."})
 end
 
@@ -28,8 +31,10 @@ if previewRepair or approvedPreview then
     return encode(repairSelected(checker, model, focus, approvedPreview))
 end
 
-local structure = inspectStructure()
-local studs = checker.inspect(model, {kind = kind, showMarkers = true})
+local structure = inspectStructure(model, quiet)
+local options = {kind = kind}
+if not quiet then options.showMarkers = true end
+local studs = checker.inspect(model, options)
 local findings = {}
 local firstIssue
 for _, status in {"ISSUE", "REVIEW"} do
@@ -40,9 +45,11 @@ for _, status in {"ISSUE", "REVIEW"} do
                 firstIssue = finding
             end
             if #findings < 24 then
+                local normal = finding.worldNormal
                 table.insert(findings, {
                     status = status, code = finding.code, path = finding.path, face = finding.face,
                     detail = finding.detail, position = position and {position.X, position.Y, position.Z},
+                    normal = normal and {normal.X, normal.Y, normal.Z},
                 })
             end
         end

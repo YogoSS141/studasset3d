@@ -36,7 +36,7 @@ end
 
 Use the same local connection as the [MCP inspection](studio-asset-inspection.md#check-the-selection-from-codex). Select one Workspace model in Edit Mode and ask `$studasset3d Preview the stud repair on my selected model.` The model needs the authored grid declarations described above. Studio frames the first proposed change. Green boxes show added studs and orange boxes show adjusted studs.
 
-Run the [MCP client](../scripts/inspect-studio-mcp.py) from the skill directory. Replace the quoted placeholder with the preview ID returned by the first command when the user asks to apply those changes. If several Studio windows are connected, use the same exact `--studio` title or ID for both commands.
+Use `preview_stud_repair` and, after the user asks to apply the shown changes, `apply_stud_repair` from the [local MCP server](studio-mcp-server.md). Pass the returned `studioId` and `previewId` to Apply. For the [CLI fallback](../scripts/inspect-studio-mcp.py), run these commands from the skill directory. Use the preview ID returned by the first command. If several Studio windows are connected, pass the same exact `--studio` title or ID to both commands.
 
 ```powershell
 python scripts/inspect-studio-mcp.py --preview-stud-repair

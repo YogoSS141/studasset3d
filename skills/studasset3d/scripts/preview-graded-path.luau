@@ -200,12 +200,18 @@ local function hasNearbyDeck(decks, owner, position, minDrop)
     return false
 end
 
+local GUARDRAIL_SAMPLES = {0.08, 0.5, 0.92}
+
+local function hasEdgeDrop(at, outward, deck, decks, minDrop, groundRay)
+    local probe = at + outward * GUARDRAIL_PROBE_OFFSET
+    local ground = workspace:Raycast(probe + Vector3.yAxis * 0.25,
+        -Vector3.yAxis * (minDrop + 0.25), groundRay)
+    return not ground and not hasNearbyDeck(decks, deck, probe, minDrop)
+end
+
 local function needsGuardrail(a, b, outward, deck, decks, settings, groundRay)
-    for _, fraction in ipairs({0.08, 0.5, 0.92}) do
-        local probe = a:Lerp(b, fraction) + outward * GUARDRAIL_PROBE_OFFSET
-        local ground = workspace:Raycast(probe + Vector3.yAxis * 0.25,
-            -Vector3.yAxis * (settings.minDrop + 0.25), groundRay)
-        if not ground and not hasNearbyDeck(decks, deck, probe, settings.minDrop) then return true end
+    for _, fraction in ipairs(GUARDRAIL_SAMPLES) do
+        if hasEdgeDrop(a:Lerp(b, fraction), outward, deck, decks, settings.minDrop, groundRay) then return true end
     end
     return false
 end
@@ -317,8 +323,446 @@ local function fitGuardrails(kit, decks, settings, pieces, old, clearanceGroup, 
     return count
 end
 
-local function previewGradedPath(spec, mode)
+local function describeDeck(part, target)
+    local deck = partVolume(part)
+    local along, up, across = table.unpack(deck.axes)
+    local horizontalAlong = horizontal(along)
+    deck.top = deck.center + up * deck.halfSize[2]
+    deck.footprint = {
+        center = horizontal(deck.top),
+        axes = {horizontalAlong.Unit, across},
+        halfSize = {horizontalAlong.Magnitude * deck.halfSize[1], deck.halfSize[3]},
+    }
+    deck.target = target
+    deck.seams = {}
+    deck.connectedEdges = {}
+    deck.bodyHalfX = projectionRadius(deck.axes, deck.halfSize, Vector3.xAxis)
+    deck.bodyHalfZ = projectionRadius(deck.axes, deck.halfSize, Vector3.zAxis)
+    deck.part = part
+    return deck
+end
+
+local function inspectHeadroom(deck, decks, clearanceHeight, headroomOverlap, blocksAvatar, report, ignoreBlocker)
+    local along, up, across = table.unpack(deck.axes)
+    local heading = deck.footprint.axes[1]
+    local halfLength, halfWidth = deck.halfSize[1], deck.halfSize[3]
+    local horizontalHalfLength = deck.footprint.halfSize[1]
+    -- Keep the sloped floor parallel to the ramp and extrude it straight up for standing avatars.
+    local clearance = {
+        center = deck.top + Vector3.yAxis * clearanceHeight / 2,
+        axes = {along, Vector3.yAxis, across},
+        normals = {heading, up, across},
+        halfSize = {halfLength, clearanceHeight / 2, halfWidth},
+    }
+    local function markPosition(blockerCenter)
+        local delta = blockerCenter - deck.top
+        local x = math.clamp(delta:Dot(heading), -horizontalHalfLength, horizontalHalfLength)
+        local z = math.clamp(delta:Dot(across), -halfWidth, halfWidth)
+        return deck.top + along * (x * halfLength / horizontalHalfLength) + across * z
+    end
+
+    local queryFrame = CFrame.fromMatrix(clearance.center, heading, Vector3.yAxis, across)
+    local querySize = Vector3.new(horizontalHalfLength * 2, clearanceHeight + math.abs(along.Y) * halfLength * 2, halfWidth * 2)
+    for _, blocker in ipairs(workspace:GetPartBoundsInBox(queryFrame, querySize, headroomOverlap)) do
+        if blocker:IsA("BasePart") and not blocker:IsA("Terrain")
+            and (not ignoreBlocker or not ignoreBlocker(deck, blocker))
+            and volumesOverlap(clearance, partVolume(blocker), TOLERANCE) then
+            report("headroom", deck.target, markPosition(blocker.Position), nil, blocker, nil, nil, clearanceHeight)
+        end
+    end
+    local halfX = projectionRadius(deck.footprint.axes, deck.footprint.halfSize, Vector3.xAxis)
+    local halfZ = projectionRadius(deck.footprint.axes, deck.footprint.halfSize, Vector3.zAxis)
+    for _, other in ipairs(decks) do
+        -- At a joined edge, the thickness of a tilted deck can project under the seam.
+        if other ~= deck and blocksAvatar(other)
+            and math.abs(other.center.X - deck.top.X) < halfX + other.bodyHalfX
+            and math.abs(other.center.Z - deck.top.Z) < halfZ + other.bodyHalfZ
+            and (not deck.seams[other] or footprintsOverlap(deck.footprint, other.footprint))
+            and volumesOverlap(clearance, other, TOLERANCE) then
+            report("headroom", deck.target, markPosition(other.center), other.target, nil, nil, nil, clearanceHeight)
+        end
+    end
+end
+
+
+
+local function indexIn(value, maximum)
+    return type(value) == "number" and value % 1 == 0 and value >= 1 and value <= maximum
+end
+
+local function deckEdge(deck, name)
+    for _, edge in ipairs(deckEdges(deck)) do
+        if edge.name == name then return edge end
+    end
+end
+
+local function edgeGap(a, b)
+    local parallel = math.max(horizontal(a.from - b.from).Magnitude, horizontal(a.to - b.to).Magnitude)
+    local reversed = math.max(horizontal(a.from - b.to).Magnitude, horizontal(a.to - b.from).Magnitude)
+    return math.min(parallel, reversed)
+end
+
+local function inspectPlacedGradedPath(model, heightOverride, showMarkers, includeRoute)
+    local core = game:GetService("CoreGui")
+    local overlayName = "StudAsset3DPlacedPathMarkers"
+    local previous = core:FindFirstChild(overlayName)
+    local owned = previous and previous:IsA("Folder") and previous:GetAttribute("StudAsset3DPlacedPath") == true
+    if showMarkers and owned then previous:Destroy() end
+    local function invalid(reason)
+        return {status = "INVALID", reason = reason}
+    end
+    if typeof(model) ~= "Instance" or not model:IsA("Model") or not model:IsDescendantOf(workspace)
+        or model:GetAttribute("StudAsset3DGradedPreview") then
+        return invalid("Select one assembled graded walkway Model under Workspace.")
+    end
+
+    local sectionCount = model:GetAttribute("SectionCount")
+    local runCount = model:GetAttribute("RunCount") or 1
+    local landingCount = model:GetAttribute("LandingCount") or 0
+    if not indexIn(sectionCount, 32) or not indexIn(runCount, 32)
+        or (landingCount ~= 0 and not indexIn(landingCount, 16)) then
+        return invalid("The graded walkway has invalid section, run, or landing counts.")
+    end
+    local clearanceHeight = heightOverride or model:GetAttribute("PathClearanceHeight") or DEFAULT_CLEARANCE_HEIGHT
+    local clearanceGroup = model:GetAttribute("PathClearanceCollisionGroup") or "Default"
+    local maxSlope = model:GetAttribute("PathMaxSlope") or 25
+    local maxStep = model:GetAttribute("PathMaxStep") or 0.6
+    local minTread = model:GetAttribute("PathMinTread") or 1.2
+    local minDrop = model:GetAttribute("PathGuardrailMinDrop") or 2
+    local function inRange(value, minimum, maximum)
+        return type(value) == "number" and value >= minimum and value <= maximum
+    end
+    local function positive(value, maximum)
+        return inRange(value, 0, maximum) and value > 0
+    end
+    if not inRange(clearanceHeight, 1, 30) or not positive(maxSlope, 45)
+        or not positive(maxStep, 2) or not positive(minTread, 8)
+        or not inRange(minDrop, 0.25, 30) or type(clearanceGroup) ~= "string"
+        or not Physics:IsCollisionGroupRegistered(clearanceGroup) then
+        return invalid("Use valid clearance, collision group, and graded walkway settings.")
+    end
+
+    local decks, walkableDecks, deckParts, sections, landings, runs = {}, {}, {}, {}, {}, {}
+    local findings, locations, totalFindings = {}, {}, 0
+    local function report(code, target, position, other, blocker, edge, measured, limit)
+        totalFindings += 1
+        if #findings >= 150 then return end
+        table.insert(findings, {
+            code = code, section = target.section, run = target.run, landing = target.landing,
+            otherSection = other and other.section, otherRun = other and other.run, otherLanding = other and other.landing,
+            path = target.part and target.part:GetFullName(), blocker = blocker and blocker:GetFullName(),
+            edge = edge, measured = measured, limit = limit, position = {position.X, position.Y, position.Z},
+        })
+        table.insert(locations, {part = target.part, position = position})
+    end
+
+    local function blocksAvatar(deck)
+        return deck.part.CanCollide and Physics:CollisionGroupsAreCollidable(clearanceGroup, deck.part.CollisionGroup)
+    end
+    for _, part in ipairs(model:GetChildren()) do
+        local section, landing = part:GetAttribute("PathSection"), part:GetAttribute("PathLanding")
+        if section == nil and landing == nil then continue end
+        if (section ~= nil and (landing ~= nil or not indexIn(section, sectionCount)))
+            or (landing ~= nil and not indexIn(landing, landingCount))
+            or not part:IsA("Part") or part.Shape ~= Enum.PartType.Block
+            or part.CFrame.UpVector.Y < 0.1 or math.abs(part.CFrame.LookVector.Y) > TOLERANCE then
+            return invalid("The graded deck has invalid indices or needs an upright block: " .. part:GetFullName())
+        end
+        local run = part:GetAttribute("PathRun") or (landingCount == 0 and 1 or nil)
+        local target = {section = section, landing = landing, run = section and run, part = part}
+        local deck = describeDeck(part, target)
+        if deck.footprint.halfSize[1] > 50 or deck.halfSize[3] > 21 or deck.halfSize[2] > 3 then
+            return invalid("The graded deck exceeds the supported part dimensions: " .. part:GetFullName())
+        end
+        if section then
+            local oldKind = part.Name:match("^(%a+) %d+")
+            local kind = part:GetAttribute("PathKind") or oldKind
+            local tread = part:GetAttribute("PathTread") or tonumber(part.Name:match("^Stairs %d+%.(%d+)$")) or 1
+            local count = part:GetAttribute("PathTreadCount")
+            if not indexIn(run, runCount) or (kind ~= "Flat" and kind ~= "Ramp" and kind ~= "Stairs")
+                or not indexIn(tread, kind == "Stairs" and 32 or 1)
+                or (count ~= nil and (not indexIn(count, kind == "Stairs" and 32 or 1) or tread > count)) then
+                return invalid("The graded deck has invalid kind, run, or tread metadata: " .. part:GetFullName())
+            end
+            local entry = sections[section] or {kind = kind, run = run, treads = {}, count = count, highest = 0}
+            if entry.run ~= run or entry.kind ~= kind or entry.count ~= count or entry.treads[tread] then
+                return invalid("The graded section has conflicting or duplicate deck metadata: " .. part:GetFullName())
+            end
+            entry.highest = math.max(entry.highest, tread)
+            entry.treads[tread] = deck
+            sections[section] = entry
+        else
+            if landings[landing] then return invalid("The graded walkway has duplicate landing " .. landing .. ".") end
+            landings[landing] = {deck = deck, occupied = {}}
+        end
+        table.insert(decks, deck)
+        table.insert(deckParts, part)
+        if part.Anchored and blocksAvatar(deck) then
+            table.insert(walkableDecks, deck)
+        else
+            report("walk_surface", target, deck.top)
+        end
+        local angle = math.deg(math.asin(math.clamp(math.abs(deck.axes[1].Y), 0, 1)))
+        if section and sections[section].kind == "Ramp" then
+            if angle > maxSlope + TOLERANCE then report("ramp_steep", target, deck.top, nil, nil, nil, angle, maxSlope) end
+        elseif angle > TOLERANCE then
+            report("flat_grade", target, deck.top, nil, nil, nil, angle, 0)
+        end
+    end
+    if #decks == 0 then return invalid("The selected graded walkway has no recognizable decks.") end
+
+    local function connect(a, b, edgeA, edgeB)
+        a.seams[b], b.seams[a] = includeRoute and edgeA or true, includeRoute and edgeB or true
+        a.connectedEdges[edgeA], b.connectedEdges[edgeB] = true, true
+    end
+    local function inspectSeam(a, b, edgeA, edgeB, port, step)
+        local ea, eb = deckEdge(a, edgeA), deckEdge(b, edgeB)
+        local pa, pb = (ea.from + ea.to) / 2, (eb.from + eb.to) / 2
+        local at = (pa + pb) / 2
+        local gap = edgeGap(ea, eb)
+        local height = math.abs(pa.Y - pb.Y)
+        local angled = ea.out:Dot(eb.out) > -0.999
+        local riseLimit = port and TOLERANCE or maxStep
+        if gap > TOLERANCE then
+            report(port and "port_gap" or "seam_gap", a.target, at, b.target, nil, edgeA, gap, TOLERANCE)
+        end
+        if height > riseLimit + 1e-5 then
+            local code = port and "port_height" or (step and "step_high" or "seam_height")
+            report(code, a.target, at, b.target, nil, edgeA, height, riseLimit)
+        end
+        if angled then report(port and "port_heading" or "seam_heading", a.target, at, b.target, nil, edgeA) end
+        if gap <= TOLERANCE and height <= riseLimit + 1e-5 and not angled then connect(a, b, edgeA, edgeB) end
+    end
+
+    local layoutCenter = model:GetPivot().Position
+    for section = 1, sectionCount do
+        local entry = sections[section]
+        if not entry then
+            report("missing_section", {section = section}, layoutCenter)
+            continue
+        end
+        local old = sections[section - 1]
+        local run = runs[entry.run] or {}
+        runs[entry.run] = run
+        local lastIndex = entry.count or (entry.kind == "Stairs" and math.max(entry.highest, 2) or 1)
+        for number = 1, lastIndex do
+            local deck = entry.treads[number]
+            if not deck then
+                local neighbor = entry.treads[number - 1] or entry.treads[number + 1]
+                report("missing_tread", {section = section, run = entry.run, part = neighbor and neighbor.part},
+                    neighbor and neighbor.top or layoutCenter, nil, nil, nil, number)
+                continue
+            end
+            if entry.kind == "Stairs" and deck.footprint.halfSize[1] * 2 < minTread - TOLERANCE then
+                report("tread_short", deck.target, deck.top, nil, nil, nil, deck.footprint.halfSize[1] * 2, minTread)
+            end
+            if entry.treads[number - 1] then inspectSeam(entry.treads[number - 1], deck, "End", "Start", false, true) end
+            if number == 1 and old and old.run == entry.run then
+                local prior = old.treads[old.count or old.highest]
+                if prior then inspectSeam(prior, deck, "End", "Start") end
+            end
+        end
+        if not run.firstSection then
+            run.first, run.firstSection = entry.treads[1], section
+        end
+        run.last = entry.treads[lastIndex]
+    end
+
+    local authored = model:GetAttribute("StudAsset3DGradedPath") == true
+    if not authored then
+        local expectedDecks = model:GetAttribute("DeckPartCount") or model:GetAttribute("PartCount")
+        if indexIn(expectedDecks, 32 * 32 + 16) and #decks < expectedDecks then
+            report("missing_deck", {}, layoutCenter, nil, nil, nil, #decks, expectedDecks)
+        end
+    end
+    local function inspectPort(deck, edgeName)
+        local landingIndex = deck.part:GetAttribute("Path" .. edgeName .. "Landing")
+        local port = deck.part:GetAttribute("Path" .. edgeName .. "Port")
+        local landing = landings[landingIndex]
+        if authored then
+            if landingIndex == nil and port == nil then return end
+            local portEdge = landing and deckEdge(landing.deck, port)
+            if not portEdge then
+                report("missing_port", deck.target, deck.top, nil, nil, edgeName)
+                return
+            end
+        else
+            local sourceEdge = deckEdge(deck, edgeName)
+            local best = math.huge
+            for index = 1, landingCount do
+                local candidate = landings[index]
+                if not candidate then continue end
+                for _, edge in ipairs(deckEdges(candidate.deck)) do
+                    local gap = edgeGap(sourceEdge, edge)
+                    local reach = deck.halfSize[3] + TOLERANCE
+                    local ay, by = (sourceEdge.from.Y + sourceEdge.to.Y) / 2, (edge.from.Y + edge.to.Y) / 2
+                    local score = gap + math.abs(ay - by)
+                    if gap < reach and math.abs(ay - by) <= maxStep and sourceEdge.out:Dot(edge.out) < -0.95
+                        and score < best then
+                        landing, port, best = candidate, edge.name, score
+                    end
+                end
+            end
+            if not landing then return end
+        end
+        if landing.occupied[port] then
+            report("port_duplicate", deck.target, deck.top, landing.deck.target, nil, edgeName)
+        end
+        landing.occupied[port] = true
+        inspectSeam(deck, landing.deck, edgeName, port, true)
+    end
+
+    for runIndex = 1, runCount do
+        local run = runs[runIndex]
+        if not run then
+            report("missing_run", {run = runIndex}, layoutCenter)
+        elseif landingCount > 0 then
+            if run.first then inspectPort(run.first, "Start") end
+            if run.last then inspectPort(run.last, "End") end
+        end
+    end
+    for landingIndex = 1, landingCount do
+        local landing = landings[landingIndex]
+        if not landing then
+            report("missing_landing", {landing = landingIndex}, layoutCenter)
+            continue
+        end
+        local count = 0
+        for _ in pairs(landing.occupied) do count += 1 end
+        local junction = landing.deck.part:GetAttribute("LandingKind")
+        local required = if authored and junction == "Cross" then 4 elseif junction == "T" then 3 else 2
+        local opposite = (landing.occupied.West and landing.occupied.East) or (landing.occupied.North and landing.occupied.South)
+        if count ~= required or (required == 2 and opposite) then
+            report("landing_ports", landing.deck.target, landing.deck.top, nil, nil, nil, count, required)
+        end
+    end
+
+    local overlap = OverlapParams.new()
+    overlap.FilterType = Enum.RaycastFilterType.Exclude
+    overlap.FilterDescendantsInstances = deckParts
+    overlap.RespectCanCollide = true
+    overlap.CollisionGroup = clearanceGroup
+    local groundRay = RaycastParams.new()
+    groundRay.FilterType = Enum.RaycastFilterType.Exclude
+    groundRay.FilterDescendantsInstances = {model}
+    groundRay.RespectCanCollide = true
+    groundRay.IgnoreWater = true
+    groundRay.CollisionGroup = clearanceGroup
+    local barriers, railEdges = {}, {}
+    local rails = model:FindFirstChild("Guardrails")
+    if rails and rails:IsA("Folder") then
+        for _, rail in ipairs(rails:GetChildren()) do
+            local barrier = rail:FindFirstChild("Walk Barrier")
+            local edge = rail:GetAttribute("PathEdge")
+            if type(edge) == "string" and barrier and barrier:IsA("Part") and barrier.Shape == Enum.PartType.Block
+                and barrier.Anchored and barrier.CanCollide
+                and Physics:CollisionGroupsAreCollidable(clearanceGroup, barrier.CollisionGroup) then
+                local section, landing = rail:GetAttribute("PathSection"), rail:GetAttribute("PathLanding")
+                local key = tostring(section) .. ":" .. tostring(landing) .. ":" .. edge
+                barriers[key] = barriers[key] or {}
+                table.insert(barriers[key], barrier)
+                railEdges[barrier] = edge
+            end
+        end
+    end
+    local function intendedEdgeBarrier(deck, barrier)
+        local edgeName = railEdges[barrier]
+        if not edgeName then return false end
+        local edge = deckEdge(deck, edgeName)
+        if not edge then return false end
+        local pivot = barrier.Position
+        local forward = horizontal(edge.to - edge.from).Unit
+        local x = (pivot - edge.from):Dot(forward)
+        local radius = barrier.Size.X / 2
+        return math.abs((pivot - edge.from):Dot(edge.out)) <= TOLERANCE
+            and barrier.Size.Z <= GUARDRAIL_THICKNESS + TOLERANCE
+            and barrier.CFrame.UpVector.Y >= 0.999
+            and math.abs(barrier.CFrame.RightVector:Dot(forward)) >= 0.99999
+            and x + radius >= -TOLERANCE and x - radius <= horizontal(edge.to - edge.from).Magnitude + TOLERANCE
+    end
+    for _, deck in ipairs(decks) do
+        inspectHeadroom(deck, decks, clearanceHeight, overlap, blocksAvatar, report, intendedEdgeBarrier)
+    end
+
+    local function railCovers(point, edge, deck)
+        local key = tostring(deck.target.section) .. ":" .. tostring(deck.target.landing) .. ":" .. edge
+        for _, barrier in ipairs(barriers[key] or {}) do
+            local floor = barrier.CFrame:PointToObjectSpace(point)
+            local upper = barrier.CFrame:PointToObjectSpace(point + Vector3.yAxis * 1.5)
+            local half = barrier.Size / 2
+            if math.abs(floor.X) <= half.X + TOLERANCE and math.abs(floor.Z) <= half.Z + TOLERANCE
+                and floor.Y >= -half.Y - TOLERANCE and upper.Y <= half.Y + TOLERANCE
+                and barrier.CFrame.UpVector.Y >= 0.999 then
+                return true
+            end
+        end
+        return false
+    end
+
+    for _, deck in ipairs(walkableDecks) do
+        for _, edge in ipairs(deckEdges(deck)) do
+            if deck.connectedEdges[edge.name] then continue end
+            local length = horizontal(edge.to - edge.from).Magnitude
+            local rise = math.min(math.abs(edge.to.Y - edge.from.Y), length)
+            local count = math.max(math.ceil(length / GUARDRAIL_SPAN), math.ceil(rise / GUARDRAIL_RISE))
+            for span = 1, count do
+                local a = edge.from:Lerp(edge.to, (span - 1) / count)
+                local b = edge.from:Lerp(edge.to, span / count)
+                for _, fraction in ipairs(GUARDRAIL_SAMPLES) do
+                    local at = a:Lerp(b, fraction)
+                    if hasEdgeDrop(at, edge.out, deck, walkableDecks, minDrop, groundRay)
+                        and not railCovers(at, edge.name, deck) then
+                        report("unguarded_drop", deck.target, at, nil, nil, edge.name, nil, minDrop)
+                        break
+                    end
+                end
+            end
+        end
+    end
+
+    local markers = 0
+    if showMarkers and #locations > 0 and (not previous or owned) then
+        local overlay = Instance.new("Folder")
+        overlay.Name = overlayName
+        overlay.Archivable = false
+        overlay:SetAttribute("StudAsset3DPlacedPath", true)
+        for index, location in ipairs(locations) do
+            if index > 100 then break end
+            local adorn = location.part or decks[1].part
+            local mark = Instance.new("SphereHandleAdornment")
+            mark.Name = findings[index].code
+            mark.Adornee = adorn
+            mark.CFrame = CFrame.new(adorn.CFrame:PointToObjectSpace(location.position))
+            mark.Radius = 0.33
+            mark.Transparency = 0.14
+            mark.Color3 = Color3.fromRGB(251, 59, 61)
+            mark.AlwaysOnTop = true
+            mark.ZIndex = 5
+            mark.Parent = overlay
+            markers += 1
+        end
+        overlay.Parent = core
+    end
+    local camera = workspace.CurrentCamera
+    local focused = markers > 0 and camera ~= nil
+    if focused then
+        local position = locations[1].position
+        camera.CFrame = CFrame.lookAt(position + Vector3.new(4, 4, 7), position)
+        camera.Focus = CFrame.new(position)
+    end
+    local result = {
+        status = #findings == 0 and "PASS" or "ISSUE", model = model:GetFullName(),
+        sections = sectionCount, landings = landingCount, decks = #decks, clearanceHeight = clearanceHeight,
+        findings = findings, findingCount = totalFindings, markers = markers, focused = focused,
+    }
+    if includeRoute then return result, decks end
+    return result
+end
+
+local function previewGradedPath(spec, mode, clearanceHeightOverride, showMarkers)
     assert(RunService:IsEdit(), "Use graded path placement in Edit Mode")
+    if mode == "inspectPlaced" then return inspectPlacedGradedPath(spec, clearanceHeightOverride, showMarkers ~= false) end
+    if mode == "inspectTraversalRoute" then return inspectPlacedGradedPath(spec, nil, false, true) end
     assert(mode == nil or mode == "preview" or mode == "apply" or mode == "clearPreview", "Unknown path action")
     local old = workspace:FindFirstChild(PREVIEW_NAME)
     assert(not old or old:GetAttribute("StudAsset3DGradedPreview") == true, "The preview name is in use")
@@ -404,20 +848,7 @@ local function previewGradedPath(spec, mode)
     end
     local function inspectDeck(part, target)
         table.insert(pieces, part)
-        local deck = partVolume(part)
-        local along, up, across = table.unpack(deck.axes)
-        local horizontalAlong = horizontal(along)
-        deck.top = deck.center + up * deck.halfSize[2]
-        deck.footprint = {
-            center = horizontal(deck.top),
-            axes = {horizontalAlong.Unit, across},
-            halfSize = {horizontalAlong.Magnitude * deck.halfSize[1], deck.halfSize[3]},
-        }
-        deck.target = target
-        deck.seams = {}
-        deck.connectedEdges = {}
-        deck.bodyHalfX = projectionRadius(deck.axes, deck.halfSize, Vector3.xAxis)
-        deck.bodyHalfZ = projectionRadius(deck.axes, deck.halfSize, Vector3.zAxis)
+        local deck = describeDeck(part, target)
         if hasLandings then
             for _, other in ipairs(decks) do
                 local sameRun = target.run and target.run == other.target.run
@@ -451,47 +882,6 @@ local function previewGradedPath(spec, mode)
         local volume = part.Size - Vector3.one * 0.02
         if #workspace:GetPartBoundsInBox(part.CFrame, volume, overlap) > 0 then report("obstacle", target, part.Position) end
         return deck
-    end
-
-    local function inspectHeadroom(deck)
-        local along, up, across = table.unpack(deck.axes)
-        local heading = deck.footprint.axes[1]
-        local halfLength, halfWidth = deck.halfSize[1], deck.halfSize[3]
-        local horizontalHalfLength = deck.footprint.halfSize[1]
-        -- Keep the sloped floor parallel to the ramp and extrude it straight up for standing avatars.
-        local clearance = {
-            center = deck.top + Vector3.yAxis * clearanceHeight / 2,
-            axes = {along, Vector3.yAxis, across},
-            normals = {heading, up, across},
-            halfSize = {halfLength, clearanceHeight / 2, halfWidth},
-        }
-        local function markPosition(blockerCenter)
-            local delta = blockerCenter - deck.top
-            local x = math.clamp(delta:Dot(heading), -horizontalHalfLength, horizontalHalfLength)
-            local z = math.clamp(delta:Dot(across), -halfWidth, halfWidth)
-            return deck.top + along * (x * halfLength / horizontalHalfLength) + across * z
-        end
-
-        local queryFrame = CFrame.fromMatrix(clearance.center, heading, Vector3.yAxis, across)
-        local querySize = Vector3.new(horizontalHalfLength * 2, clearanceHeight + math.abs(along.Y) * halfLength * 2, halfWidth * 2)
-        for _, blocker in ipairs(workspace:GetPartBoundsInBox(queryFrame, querySize, headroomOverlap)) do
-            if blocker:IsA("BasePart") and not blocker:IsA("Terrain") and volumesOverlap(clearance, partVolume(blocker), TOLERANCE) then
-                report("headroom", deck.target, markPosition(blocker.Position), nil, blocker)
-            end
-        end
-        if not generatedDecksBlockAvatar then return end
-        local halfX = projectionRadius(deck.footprint.axes, deck.footprint.halfSize, Vector3.xAxis)
-        local halfZ = projectionRadius(deck.footprint.axes, deck.footprint.halfSize, Vector3.zAxis)
-        for _, other in ipairs(decks) do
-            -- At a joined edge, the thickness of a tilted deck can project under the seam.
-            if other ~= deck
-                and math.abs(other.center.X - deck.top.X) < halfX + other.bodyHalfX
-                and math.abs(other.center.Z - deck.top.Z) < halfZ + other.bodyHalfZ
-                and (not deck.seams[other] or footprintsOverlap(deck.footprint, other.footprint))
-                and volumesOverlap(clearance, other, TOLERANCE) then
-                report("headroom", deck.target, markPosition(other.center), other.target)
-            end
-        end
     end
 
     local index = 0
@@ -538,6 +928,9 @@ local function previewGradedPath(spec, mode)
                     if kind == "Stairs" then depth = math.max(thickness, math.abs(rise) / (count - 1)) end
                 end
                 local part = makeDeck(kit, kind .. " " .. index .. (count > 1 and "." .. n or ""), start, finish, width, depth, color)
+                part:SetAttribute("PathKind", kind)
+                part:SetAttribute("PathTread", n)
+                part:SetAttribute("PathTreadCount", count)
                 part:SetAttribute("PathSection", index)
                 if runIndex then part:SetAttribute("PathRun", runIndex) end
                 local deck = inspectDeck(part, target)
@@ -562,6 +955,9 @@ local function previewGradedPath(spec, mode)
         assert(direction, "Unknown landing or side in run " .. runIndex)
         local expected = landing.center + direction * width / 2
         local seam = (expected + endpoint.edge) / 2
+        local edge = outgoing and "Start" or "End"
+        endpoint.deck.part:SetAttribute("Path" .. edge .. "Landing", port.landing)
+        endpoint.deck.part:SetAttribute("Path" .. edge .. "Port", port.side)
         local target = {section = endpoint.section, run = runIndex, landing = port.landing, port = port.side}
         if landing.used[port.side] then report("port_duplicate", target, expected) end
         landing.used[port.side] = direction
@@ -608,7 +1004,9 @@ local function previewGradedPath(spec, mode)
         for landingIndex, landing in ipairs(landings) do
             local directions = {}
             for _, direction in pairs(landing.used) do table.insert(directions, direction) end
-            if #directions == 3 then
+            if #directions == 4 then
+                landing.part:SetAttribute("LandingKind", "Cross")
+            elseif #directions == 3 then
                 landing.part:SetAttribute("LandingKind", "T")
             elseif #directions == 2 and math.abs(directions[1]:Dot(directions[2])) < TOLERANCE then
                 landing.part:SetAttribute("LandingKind", "Turn")
@@ -616,7 +1014,10 @@ local function previewGradedPath(spec, mode)
                 report("landing_ports", {landing = landingIndex}, landing.center)
             end
         end
-        for _, deck in ipairs(decks) do inspectHeadroom(deck) end
+        local function blocksAvatar() return generatedDecksBlockAvatar end
+        for _, deck in ipairs(decks) do
+            inspectHeadroom(deck, decks, clearanceHeight, headroomOverlap, blocksAvatar, report)
+        end
         if guardrails then
             kit:SetAttribute("DeckPartCount", #pieces)
             kit:SetAttribute("GuardrailCount", fitGuardrails(kit, decks, guardrails, pieces, old, clearanceGroup, report))
@@ -624,6 +1025,13 @@ local function previewGradedPath(spec, mode)
     end)
     if not ok then kit:Destroy(); error(reason, 2) end
 
+    kit:SetAttribute("StudAsset3DGradedPath", true)
+    kit:SetAttribute("PathClearanceHeight", clearanceHeight)
+    kit:SetAttribute("PathClearanceCollisionGroup", clearanceGroup)
+    kit:SetAttribute("PathMaxSlope", maxSlope)
+    kit:SetAttribute("PathMaxStep", maxStep)
+    kit:SetAttribute("PathMinTread", minTread)
+    kit:SetAttribute("PathGuardrailMinDrop", guardrails and guardrails.minDrop or 2)
     kit:SetAttribute("SectionCount", sectionCount)
     if hasLandings then
         kit:SetAttribute("LandingCount", #landings)

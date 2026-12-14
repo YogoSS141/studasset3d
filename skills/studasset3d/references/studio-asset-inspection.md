@@ -22,6 +22,67 @@ python scripts/inspect-studio-mcp.py --studio "My Place.rbxl" --kind inanimate
 - The result names the model and reports measured findings. Studio draws temporary stud markers and frames the first measured stud defect when a camera and markers are available. The command preserves the selection and asset geometry. Use the viewport to confirm native studs and mesh details, and Play Mode for motion or avatar traversal.
 - If the local connection fails, run the Command Bar checks above in the intended window and report which steps you could verify.
 
+## Choose the check from the Studio selection
+
+In the intended place in Edit Mode, select the item in Explorer and ask `$studasset3d cek pilihan saya` or `$studasset3d check my Studio selection`. Use the same local Studio MCP setup described above.
+
+```powershell
+python scripts/inspect-studio-mcp.py --check-selection
+python scripts/inspect-studio-mcp.py --check-selection --studio "My Place.rbxl"
+```
+
+- **Model under Workspace.** Check structure, floor support, joints, and studs. A rig selected by itself also uses this check, even if it contains a clip.
+- **Assembled flat grid path.** Recognize the grid metadata and use the [placed path check](studio-path-grid.md#check-a-placed-path-from-codex) with 6 studs of headroom. To inspect another height, use `--check-path` with `--clearance-height`.
+- **Assembled graded walkway.** Use the [placed graded walkway check](studio-graded-walkway.md#check-an-assembled-graded-walkway-from-codex) for ramps, stairs, landings, headroom, and exposed edges. `--check-path` also recognizes supported graded walkways.
+- **Editable KeyframeSequence.** Select the clip under an animal rig, either alone or with its model. The [animal motion check](animal-motion-checker.md#check-the-selected-clip-from-codex) validates the clip and its contact markers before starting a short Play Mode test, then returns Studio to Edit Mode. It uses a 0.10-stud tolerance. To name a clip or set another tolerance, use `--check-motion`.
+
+Report the route, measurements, and any review still needed. The checks can show temporary markers and move the camera to a finding. If the selection is empty, ambiguous, or unsuitable, report what to select before retrying. Ask for repairs and exports as separate actions.
+
+## Check an asset folder
+
+1. In Studio Edit Mode, select one Folder under Workspace and ask Codex `$studasset3d cek folder ini`. The check follows subfolders and treats each Model it encounters as one asset. Parts and clips outside those models are counted as ignored. Model structure and stud checks and both assembled walkway checks run in Edit Mode. For a full animation check, select the clip separately.
+2. Use `check_asset_folder` and report each asset path and status. Include the important measured findings and the number left out. A folder scan accepts up to 40 models and lists up to six findings per asset, with measured model defects before visual review. Open an individual model for a longer report. The scan preserves asset data, selection, and camera.
+3. To show a finding, ask Codex to focus it by asset and finding number or by an unambiguous description. Use `focus_folder_finding` with the returned `studioId`, `scanId`, and one-based `assetIndex` and `findingIndex`. Studio rechecks the finding and aims the camera at its position. For a finding without a precise position, it frames the model. Results are valid for ten minutes in the same Studio session or until a newer scan replaces them. Run the folder check again when the finding changes.
+
+If the StudAsset3D server is unavailable, use the local client. The second command uses the values returned by the first and shows the first finding on the second model as an example.
+
+```powershell
+python scripts/inspect-studio-mcp.py --check-folder
+python scripts/inspect-studio-mcp.py --studio "<studioId>" --focus-folder-finding "<scanId>" 2 1
+```
+
+## Check release readiness
+
+Select the asset folder in Studio Edit Mode and ask Codex `$studasset3d cek kesiapan rilis`. Use `check_release_readiness`. The summary runs the folder check and includes current Studio measurements against any Blender source [paired earlier in this Studio session](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp). Each comparison identifies its source, scale, pivot scope, and source measurement time. Run the paired check again if you edited the Blender source or reopened the place. Use the individual import check if a Blender asset has no paired result yet.
+
+- **Needs fix** means Studio or the paired import check found a measurable defect.
+- **Needs review** means a finding requires more evidence or an automated check could not complete. A rotation with an unknown front axis and an ambiguous floor-contact measurement belong here.
+- **Needs visual review** means the remaining checks cover appearance. Follow the checklist for each model, including the underside of props and plants.
+- **Ready** means the checks that ran came back clear and the listed visual checks were completed on the current revision. Pass `visual_reviewed` with the exact model paths after those checks are confirmed. Repeat visual checks after changing the model.
+
+The report also includes the folder scan ID, so `focus_folder_finding` can frame its Studio findings. Use the [package preview and export workflow](studio-asset-package.md#preview-and-export-from-codex) separately when an asset is ready to package.
+
+CLI example with one completed visual review.
+
+```powershell
+python scripts/inspect-studio-mcp.py --check-release
+python scripts/inspect-studio-mcp.py --check-release --visual-reviewed "Workspace.Asset Folder.Crate"
+```
+
+## Compare asset versions
+
+1. In Studio Edit Mode select the accepted Model or BasePart. Ask Codex `$studasset3d simpan acuan versi aset`. Use `save_asset_baseline` with an absolute path to a new local JSON file in an existing directory. Keep that file for future sessions. The baseline records the asset's bounding dimensions, pivot, and the position and orientation of each ordinary Attachment.
+2. Select the revised version and ask Codex `$studasset3d bandingkan versi aset`. Use `compare_asset_version` with the saved JSON. The selected asset can be a renamed copy. Keep the reference part's path inside the asset so both versions have the same reference. Saving chooses the PrimaryPart if its path is unique, otherwise a uniquely named part near the top of the hierarchy. Each attachment is identified by its relative path. A rename appears as a removal and an addition.
+3. Report dimensions and pivot changes, added or removed attachments, and the distance or angle of each changed attachment. Dimensions use part bounds along the reference part's axes. Pivot and attachment changes are measured relative to that part, so moving or rotating the whole model keeps the comparison stable. Attachment findings also give the position relative to each version's model pivot. Differences up to 0.01 stud and 1° are ignored.
+4. When the revision is in Workspace, Studio marks the first change and moves the camera there. Pass `focus_attachment` with the exact relative path segments from a finding to view a particular attachment. For a removed attachment, the marker shows its former position relative to the current reference part.
+
+Use the [folder release readiness check](#check-release-readiness) for current stud coverage, visual materials, and assembled walkway issues.
+
+```powershell
+python scripts/inspect-studio-mcp.py --save-asset-baseline "C:\Asset QA\Walkway-v1.json"
+python scripts/inspect-studio-mcp.py --compare-asset-version "C:\Asset QA\Walkway-v1.json" --focus-attachment "Deck" --focus-attachment "Exit"
+```
+
 ## Read the output
 
 - `MODEL` and `COUNTS` report dimensions, pivot height above the visible base, and counts for parts, meshes, anchored parts, collidable parts, invisible colliders, and rig components. Reported bounds include hidden parts. Invisible collider parts still count for collision.

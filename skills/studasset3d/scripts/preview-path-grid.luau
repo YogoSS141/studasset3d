@@ -370,12 +370,12 @@ local function assembleLayout(spec, kit, nodes, floorY, baseY, overlap, applying
     return issues
 end
 
-local function inspectPlacedPath(model, clearanceHeight)
+local function inspectPlacedPath(model, clearanceHeight, showMarkers, replacement)
     local name = "StudAsset3DPlacedPathMarkers"
     local core = game:GetService("CoreGui")
     local previous = core:FindFirstChild(name)
     local owned = previous and previous:IsA("Folder") and previous:GetAttribute("StudAsset3DPlacedPath") == true
-    if owned then previous:Destroy() end
+    if showMarkers and owned then previous:Destroy() end
     local function invalid(reason)
         return {status = "INVALID", reason = reason}
     end
@@ -398,27 +398,28 @@ local function inspectPlacedPath(model, clearanceHeight)
         if not integer(index) or index < 1 or index > count or modules[index] then
             return invalid("The path has an invalid or duplicate PathModule index at " .. child:GetFullName() .. ".")
         end
-        local surface = child
-        if child:IsA("Model") then
+        local item = if replacement and child == replacement.old then replacement.clone else child
+        local surface = item
+        if item:IsA("Model") then
             surface = nil
-            for _, item in child:GetChildren() do
-                if item.Name ~= "WalkSurface" then continue end
+            for _, part in item:GetChildren() do
+                if part.Name ~= "WalkSurface" then continue end
                 if surface then return invalid("Module " .. index .. " has more than one WalkSurface.") end
-                surface = item
+                surface = part
             end
         end
         if not isBlock(surface) or surface.CFrame.UpVector.Y <= 0.999999
             or math.max(math.abs(surface.CFrame.RightVector.X), math.abs(surface.CFrame.RightVector.Z)) <= 0.999999 then
             return invalid("Module " .. index .. " needs an upright, grid-aligned block WalkSurface.")
         end
-        modules[index] = {item = child, surface = surface, box = bounds(surface)}
+        modules[index] = {item = item, surface = surface, box = bounds(surface)}
     end
     for index = 1, count do
         if not modules[index] then return invalid("The path is missing module " .. index .. ".") end
     end
 
     local overlay
-    if not previous or owned then
+    if showMarkers and (not previous or owned) then
         overlay = Instance.new("Folder")
         overlay.Name = name
         overlay.Archivable = false
@@ -426,6 +427,7 @@ local function inspectPlacedPath(model, clearanceHeight)
     end
     local function mark(module, label, frame, size, color)
         if overlay then drawMarker(module.surface, label, frame, size, color, 0.26, overlay) end
+        if replacement and replacement.mark then replacement.mark(label, frame, size, color) end
     end
 
     local findings = {}
@@ -439,7 +441,9 @@ local function inspectPlacedPath(model, clearanceHeight)
     local grid = model:GetPivot()
     local gridX, gridZ = model:GetAttribute("PathGridX"), model:GetAttribute("PathGridZ")
     local hasGrid = typeof(gridX) == "Vector3" and typeof(gridZ) == "Vector3"
-    for index = 1, count - 1 do
+    local firstSeam = if replacement then math.max(1, replacement.index - 1) else 1
+    local lastSeam = if replacement then math.min(count - 1, replacement.index) else count - 1
+    for index = firstSeam, lastSeam do
         local first, second = modules[index], modules[index + 1]
         local firstCell, secondCell = first.item:GetAttribute("PathCell"), second.item:GetAttribute("PathCell")
         local step = second.item:GetPivot().Position - first.item:GetPivot().Position
@@ -462,24 +466,47 @@ local function inspectPlacedPath(model, clearanceHeight)
     local overlap = OverlapParams.new()
     overlap.FilterType = Enum.RaycastFilterType.Exclude
     overlap.RespectCanCollide = true
+    local candidateParts = {}
+    if replacement then
+        local clone = replacement.clone
+        for _, part in if clone:IsA("BasePart") then {clone} else clone:GetDescendants() do
+            if not part:IsA("BasePart") then continue end
+            if part.CFrame.UpVector.Y <= 0.999999
+                or math.max(math.abs(part.CFrame.RightVector.X), math.abs(part.CFrame.RightVector.Z)) <= 0.999999 then
+                return invalid("The replacement's blocks must be upright and grid-aligned at the target pivot.")
+            end
+            if part.CanCollide then table.insert(candidateParts, part) end
+        end
+    end
     for index, module in ipairs(modules) do
         local surface, box = module.surface, module.box
         local center = Vector3.new(surface.Position.X, box.hi.Y, surface.Position.Z)
         local width, depth = box.hi.X - box.lo.X, box.hi.Z - box.lo.Z
-        if not surface.Anchored or not surface.CanCollide then
+        local nearby = not replacement or math.abs(index - replacement.index) <= 1
+        if nearby and (not surface.Anchored or not surface.CanCollide) then
             report("walk_surface", index, center)
             mark(module, "Non-walkable deck", CFrame.new(center), Vector3.new(width, 0.08, depth), red)
         end
-        overlap.FilterDescendantsInstances = {surface, workspace.Terrain}
+        overlap.FilterDescendantsInstances =
+            if replacement then {surface, workspace.Terrain, replacement.old} else {surface, workspace.Terrain}
         local frame = CFrame.new(center + Vector3.yAxis * clearanceHeight / 2)
         local size = Vector3.new(math.max(width - 2 * tolerance, width / 2),
             clearanceHeight - 2 * tolerance, math.max(depth - 2 * tolerance, depth / 2))
         local lowest, lowestGap, lowestPath
-        for _, blocker in workspace:GetPartBoundsInBox(frame, size, overlap) do
+        local function consider(blocker)
             local gap = math.max(0, bounds(blocker).lo.Y - center.Y)
             local path = blocker:GetFullName()
             if not lowest or gap < lowestGap or (gap == lowestGap and path < lowestPath) then
                 lowest, lowestGap, lowestPath = blocker, gap, path
+            end
+        end
+        if nearby then
+            for _, blocker in workspace:GetPartBoundsInBox(frame, size, overlap) do consider(blocker) end
+        end
+        if replacement then
+            local clearance = {lo = frame.Position - size / 2, hi = frame.Position + size / 2}
+            for _, part in candidateParts do
+                if part ~= surface and intersects(bounds(part), clearance) then consider(part) end
             end
         end
         if lowest then
@@ -487,6 +514,20 @@ local function inspectPlacedPath(model, clearanceHeight)
                 math.clamp(lowest.Position.Z, box.lo.Z, box.hi.Z))
             report("headroom", index, at, {blocker = lowestPath, available = lowestGap, required = clearanceHeight})
             mark(module, "Low clearance: " .. lowest.Name, lowest.CFrame, lowest.Size, red)
+        end
+    end
+    if replacement then
+        overlap.FilterDescendantsInstances = {replacement.old, workspace.Terrain}
+        for _, part in candidateParts do
+            local box = bounds(part)
+            for _, blocker in workspace:GetPartBoundsInBox(part.CFrame, part.Size, overlap) do
+                if intersects(box, bounds(blocker)) then
+                    report("replacement_overlap", replacement.index, part.Position, {blocker = blocker:GetFullName()})
+                    mark(modules[replacement.index], "Replacement overlaps " .. blocker.Name,
+                        part.CFrame, part.Size, red)
+                    break
+                end
+            end
         end
     end
 
@@ -504,14 +545,16 @@ local function inspectPlacedPath(model, clearanceHeight)
     end
     return {
         status = if #findings > 0 then "ISSUE" else "PASS",
-        model = model:GetFullName(), modules = count, seams = count - 1, clearanceHeight = clearanceHeight,
+        model = model:GetFullName(), modules = count, seams = lastSeam - firstSeam + 1, clearanceHeight = clearanceHeight,
         findings = findings, markers = markerCount, focused = focused,
     }
 end
 
-local function previewPathGrid(spec, mode, clearanceHeight)
+local function previewPathGrid(spec, mode, clearanceHeight, showMarkers)
     assert(game:GetService("RunService"):IsEdit(), "Use the path helper in Studio Edit Mode")
-    if mode == "inspectPlaced" then return inspectPlacedPath(spec, clearanceHeight) end
+    if mode == "inspectPlaced" then return inspectPlacedPath(spec, clearanceHeight, showMarkers ~= false) end
+    if mode == "inspectReplacement" then return inspectPlacedPath(spec.path, clearanceHeight, false, spec) end
+    if mode == "validateReplacement" then return validateTemplate(spec, "Replacement", true) end
     assert(mode == nil or mode == "preview" or mode == "apply" or mode == "clearPreview",
         "Use preview, apply, or clearPreview")
     assert(typeof(spec) == "table" or (spec == nil and mode == "clearPreview"),
