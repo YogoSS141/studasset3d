@@ -52,7 +52,10 @@ local function workspacePath(model)
     return nil
 end
 
-local function modelRevision(model)
+local function modelRevision(model, mode)
+    if mode == "wall_kit" then
+        return wallKit.traversalLayout(model).signature
+    end
     local values = {}
     local function appendAttributes(instance, path)
         for name, value in instance:GetAttributes() do
@@ -90,10 +93,11 @@ local function gateRevision(snapshots)
     return revisions
 end
 
-local function staleReason(model, revision)
-    if locate(revision.path) ~= model then return "The tested walkway was moved, renamed, or replaced." end
-    if modelRevision(model) ~= revision.modelRevision then
-        return "The walkway geometry, collision settings, or authored route changed."
+local function staleReason(model, revision, mode)
+    local target = if mode == "wall_kit" then "wall kit" else "walkway"
+    if locate(revision.path) ~= model then return "The tested " .. target .. " was moved, renamed, or replaced." end
+    if modelRevision(model, mode) ~= revision.modelRevision then
+        return "The " .. target .. " geometry, collision settings, or authored route changed."
     end
     if revision.gateSnapshots then
         local current, reason = gateRevision(revision.gateSnapshots)
@@ -120,8 +124,13 @@ local function snapshot(model, prepared)
         gates, reason = gateRevision(prepared.gates)
         if not gates then return nil, reason end
     end
+    local mode = if prepared.mode == "wall_kit" then "wall_kit" elseif gates then "gate_scenarios" else "graded_walkway"
+    local signature = modelRevision(model, mode)
+    if not signature or (mode == "wall_kit" and signature ~= prepared.signature) then
+        return nil, "The wall layout changed before recording its test revision."
+    end
     return {
-        model = model, path = prepared.path, modelRevision = modelRevision(model),
+        model = model, path = prepared.path, modelRevision = signature, mode = mode,
         gateSnapshots = prepared.gates, gates = gates,
     }
 end
@@ -160,16 +169,17 @@ local function record(prepared, evidence)
     if revision.expires <= os.clock() then
         return {status = "STALE", reason = "The walkway test capture is missing or expired."}
     end
-    local mode = if revision.gates then "gate_scenarios" else "graded_walkway"
+    local mode = revision.mode or (if revision.gates then "gate_scenarios" else "graded_walkway")
     if evidence.mode ~= mode or (evidence.status ~= "PASS" and evidence.status ~= "ISSUE"
         and evidence.status ~= "INCOMPLETE") then
         return {status = "INVALID", reason = "Expected a completed traversal report for the captured test mode."}
     end
     local model = revision.model
     if not prepared.path or locate(prepared.path) ~= model then
-        return {status = "STALE", reason = "The tested walkway was moved, renamed, or replaced."}
+        local target = if mode == "wall_kit" then "wall kit" else "walkway"
+        return {status = "STALE", reason = "The tested " .. target .. " was moved, renamed, or replaced."}
     end
-    local reason = staleReason(model, revision)
+    local reason = staleReason(model, revision, mode)
     if reason then return {status = "STALE", reason = reason} end
     revision.model, revision.expires = nil, nil
     state.sequence += 1
@@ -192,7 +202,7 @@ end
 
 local function view(model, entry, source)
     if not entry then return nil end
-    local reason = staleReason(model, entry.revision)
+    local reason = staleReason(model, entry.revision, entry.evidence.mode)
     local evidence = table.clone(entry.evidence)
     if reason then
         evidence = {status = "STALE", mode = evidence.mode, lastStatus = evidence.status,
@@ -212,6 +222,11 @@ local function review(model, saved)
     local state = _G.StudAsset3DTraversalEvidence
     local reports = state and state.models[model] or {}
     saved = saved or {}
+    if wallKit.isWallKit(model) then
+        local entry, source = latest(reports.wall_kit, saved.wall_kit)
+        return view(model, entry, source) or {status = "NOT_RUN", mode = "wall_kit",
+            reason = "Run an avatar traversal test for this wall kit."}, entry
+    end
     local ordinaryEntry, ordinarySource = latest(reports.graded_walkway, saved.graded_walkway)
     local gateEntry, gateSource = latest(reports.gate_scenarios, saved.gate_scenarios)
     local ordinary = view(model, ordinaryEntry, ordinarySource)
@@ -238,10 +253,10 @@ local function reviewHistory(scanId, requests)
         if model and locate(request.path) == model then
             local ok, evidence = pcall(review, model, request.entries)
             table.insert(results, {index = request.index, evidence = if ok then evidence else {status = "INCOMPLETE",
-                reason = "Studio could not verify the saved traversal result for this walkway."}})
+                reason = "Studio could not verify the saved traversal result for this asset."}})
         else
             table.insert(results, {index = request.index, evidence = {status = "STALE",
-                reason = "The walkway moved or was replaced during the release check."}})
+                reason = "The asset moved or was replaced during the release check."}})
         end
     end
     return results

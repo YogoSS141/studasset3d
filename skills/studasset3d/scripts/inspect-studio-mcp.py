@@ -6,6 +6,7 @@ import base64
 import ctypes
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -40,23 +41,23 @@ def studio_mcp_executable():
 def select_studio(studios, target, *, id_only=False):
     if not studios:
         raise RuntimeError("No Studio is connected. Open the intended place and enable Studio as MCP server.")
-    if id_only:
-        matches = [studio for studio in studios if studio["id"] == target]
-        if len(matches) != 1:
-            raise RuntimeError("The original Studio session is no longer connected. Start again in the intended place.")
-    elif target:
-        matches = [studio for studio in studios if any(
-            str(studio.get(field, "")).casefold() == target.casefold() for field in ("id", "name", "file")
-        )]
-    else:
-        matches = studios
+    matches = [studio for studio in studios if matches_studio(studio, target, id_only)]
     if len(matches) != 1:
+        if id_only:
+            raise RuntimeError("The original Studio session is no longer connected. Start again in the intended place.")
         options = ", ".join(f"{studio['name']} ({studio['id']})" for studio in studios)
         raise RuntimeError(f"Choose one connected Studio with --studio. Available: {options}")
     studio = matches[0]
     if studio.get("mode") != "Edit":
         raise RuntimeError(f"{studio['name']} must be in Edit Mode. Stop the playtest before checking.")
     return studio
+
+
+def matches_studio(studio, target, id_only):
+    if id_only:
+        return studio["id"] == target
+    return not target or any(str(studio.get(field, "")).casefold() == target.casefold()
+                             for field in ("id", "name", "file"))
 
 
 def inspection_code(args):
@@ -474,6 +475,177 @@ def luau_json(options):
     return f"game:GetService('HttpService'):JSONDecode([{equals}[{payload}]{equals}])"
 
 
+def read_wall_layout(path):
+    with path.open("rb") as source:
+        data = source.read(65537)
+    if len(data) > 65536:
+        raise ValueError("Use a wall layout JSON file of at most 64 KiB.")
+    layout = json.loads(data)
+    if not isinstance(layout, dict) or set(layout) - {"name", "origin", "quarterTurns", "route"}:
+        raise ValueError("A wall layout takes name, origin, quarterTurns, and route.")
+    name = layout.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100 or any(ord(c) < 32 for c in name):
+        raise ValueError("Choose a nonempty wall kit name of at most 100 characters.")
+    origin = layout.get("origin")
+    if (not isinstance(origin, list) or len(origin) != 3
+            or any(type(value) not in (int, float) or not -100000 <= value <= 100000 for value in origin)):
+        raise ValueError("Supply the floor origin as three coordinates in studs.")
+    turns = layout.get("quarterTurns", 0)
+    if type(turns) is not int or turns not in range(4):
+        raise ValueError("quarterTurns must be an integer from 0 through 3.")
+    route = layout.get("route")
+    if not isinstance(route, list) or not 2 <= len(route) <= 40:
+        raise ValueError("A wall route needs 2 to 40 modules.")
+    for item in route:
+        if (not isinstance(item, dict) or set(item) - {"kind", "reverse"}
+                or item.get("kind") not in ("Straight", "Corner", "Doorway")
+                or type(item.get("reverse", False)) is not bool):
+            raise ValueError("Each route entry needs a Slate module kind and optional boolean reverse.")
+    return {"name": name.strip(), "origin": origin, "quarterTurns": turns, "route": route}
+
+
+def wall_kit_loader():
+    source = Path(__file__).with_name("studio-wall-kit.luau").read_text(encoding="utf-8")
+    return f"local wallKit = (function()\n{source}\nend)()\n"
+
+
+def wall_kit_code(layout=None, *, preview=False):
+    action = "check()" if layout is None else f"assemble({luau_json(layout)}, {str(preview).lower()})"
+    return (
+        wall_kit_loader()
+        + f"return game:GetService('HttpService'):JSONEncode(wallKit.{action})"
+    )
+
+
+def wall_restore_result_loader():
+    script = Path(__file__).with_name("record-studio-wall-restore.luau").read_text(encoding="utf-8")
+    return glb_import_loader() + f"local wallRestore = (function()\n{script}\nend)()\n"
+
+
+def wall_restore_code(action=None, options=None):
+    loaders = wall_kit_loader()
+    if action:
+        loaders += asset_package_loader() + wall_restore_result_loader()
+    argument = luau_json(options) if options is not None else "nil"
+    call = f"wallRestore.{action}({argument})" if action else "wallKit.restoreSnapshot()"
+    return loaders + f"local report = {call}\nreturn game:GetService('HttpService'):JSONEncode(report)"
+
+
+def read_wall_restore_baseline(path):
+    if path is None or not path.is_absolute() or path.suffix.lower() != ".json":
+        raise ValueError("Specify the absolute path to the original wall layout baseline JSON.")
+    asset_baseline = runpy.run_path(str(Path(__file__).with_name("studio-asset-baseline.py")))
+    with path.open("rb") as stream:
+        data = stream.read(asset_baseline["MAX_BYTES"] + 1)
+    if len(data) > asset_baseline["MAX_BYTES"]:
+        raise ValueError("The wall layout baseline exceeds 256 KiB.")
+    baseline = json.loads(data)
+    if (not isinstance(baseline, dict) or baseline.get("format") != "StudAsset3D.WallRestore"
+            or type(baseline.get("version")) is not int or baseline["version"] != 1):
+        raise ValueError("Choose a version 1 StudAsset3D wall restore baseline.")
+    if "sha256" in baseline and (
+        not isinstance(baseline["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", baseline["sha256"])
+    ):
+        raise ValueError("The wall layout baseline has an invalid GLB fingerprint.")
+    validate_wall_source(baseline.get("source"))
+    return baseline
+
+
+def validate_wall_source(source):
+    number_array = runpy.run_path(str(Path(__file__).with_name("studio-asset-baseline.py")))["number_array"]
+    if not isinstance(source, dict) or not isinstance(source.get("model"), str):
+        raise ValueError("The baseline does not identify the original wall Model.")
+    modules, check = source.get("modules"), source.get("wallCheck")
+    seams = check.get("seams") if isinstance(check, dict) else None
+    if (not isinstance(modules, dict) or not isinstance(seams, list) or not 1 <= len(seams) <= 39
+            or check.get("status") != "PASS" or check.get("toleranceStuds") != 0.05):
+        raise ValueError("The baseline must describe a checked wall layout with passing seams.")
+    ordered = []
+    for seam in seams:
+        if (not isinstance(seam, dict) or seam.get("status") != "PASS"
+                or any(not isinstance(seam.get(key), str) or not seam[key] for key in ("left", "right"))
+                or (ordered and seam["left"] != ordered[-1])):
+            raise ValueError("The baseline contains invalid or disconnected seam records.")
+        if not ordered:
+            ordered.append(seam["left"])
+        ordered.append(seam["right"])
+    if set(ordered) != modules.keys() or len(ordered) != len(modules):
+        raise ValueError("The baseline modules do not match its ordered seams.")
+    for module in modules.values():
+        if (not isinstance(module, dict) or any(not number_array(module.get(key), 3)
+                for key in ("center", "size", "front", "up")) or min(module["size"]) <= 0
+                or any(not math.isclose(math.hypot(*module[key]), 1, abs_tol=1e-5) for key in ("front", "up"))):
+            raise ValueError("The baseline contains invalid module measurements.")
+
+
+def verify_wall_import_source(glb, recorded, baseline):
+    if recorded["status"] == "RECORDED":
+        glb["expectedSha256"] = recorded["sha256"]
+        glb["source"] = "IMPORT_RECORD"
+        if glb["sha256"] != recorded["sha256"]:
+            glb["status"] = "MISMATCH"
+            return {"status": "ISSUE", "reason": "The GLB differs from the selected model's import record."}
+    elif recorded["status"] == "STALE":
+        return {"status": "BLOCKED", "reason": "The imported mesh or texture references changed after recording."}
+    elif "sha256" in baseline:
+        glb["source"] = "BASELINE"
+    else:
+        return {"status": "BLOCKED", "reason": "The selected wall kit has no confirmed GLB import record."}
+    glb["status"] = "MATCH"
+    return None
+
+
+def compare_wall_restore(source, restored):
+    original, current = source["modules"], restored["modules"] or {}
+    source_check = source["wallCheck"]
+
+    seams = source_check["seams"]
+    ordered = [seams[0]["left"], *(seam["right"] for seam in seams)]
+    anchor = next((name for name in ordered if "center" in current.get(name, {})), None)
+    tolerance = source_check["toleranceStuds"]
+    direction_limit = math.cos(math.radians(1))
+    rows = []
+    for name in ordered + sorted(current.keys() - original.keys()):
+        before, after = original.get(name), current.get(name)
+        row = {"module": name, "findings": []}
+        findings = row["findings"]
+        if before is None:
+            findings.append("UNEXPECTED_MODULE")
+        elif after is None:
+            findings.append("MISSING_MODULE")
+        elif "reason" in after:
+            findings.append("INVALID_MODULE")
+            row["reason"] = after["reason"]
+        else:
+            row["expectedSizeStuds"], row["sizeStuds"] = before["size"], after["size"]
+            if math.dist(before["size"], after["size"]) > tolerance:
+                findings.append("SIZE_CHANGED")
+            expected = [a - b for a, b in zip(before["center"], original[anchor]["center"])]
+            measured = [a - b for a, b in zip(after["center"], current[anchor]["center"])]
+            row["relativeOffsetStuds"] = [a - b for a, b in zip(measured, expected)]
+            if math.dist(measured, expected) > tolerance:
+                findings.append("POSITION_CHANGED")
+            if any(sum(a * b for a, b in zip(before[axis], after[axis])) < direction_limit
+                   for axis in ("front", "up")):
+                findings.append("ORIENTATION_CHANGED")
+                row.update(expectedFront=before["front"], front=after["front"],
+                           expectedUp=before["up"], up=after["up"])
+        rows.append(row)
+
+    wall_check = restored["wallCheck"]
+    changed = {row["module"] for row in rows if row["findings"]}
+    measured_seams = {(seam["left"], seam["right"]): seam for seam in wall_check.get("seams", [])}
+    affected = []
+    for seam in seams:
+        left, right = seam["left"], seam["right"]
+        measured = measured_seams.get((left, right), {"left": left, "right": right, "status": "UNCHECKED"})
+        if left in changed or right in changed or measured["status"] != "PASS":
+            affected.append(measured)
+    return {"status": "ISSUE" if changed or affected or wall_check["status"] != "PASS" else "PASS",
+            "sourceModel": source["model"], "model": restored["model"], "positionAnchor": anchor,
+            "modules": rows, "affectedSeams": affected, "wallCheck": wall_check}
+
+
 def importer_code():
     module = Path(__file__).resolve().with_name("measure-studio-import.luau").read_text(encoding="utf-8")
     return f"local function loadStudioImport()\n{module}\nend\n"
@@ -537,6 +709,18 @@ def record_import_visual_code(review_id, verdict, reason):
     )
 
 
+def wall_visual_loader():
+    module = Path(__file__).with_name("review-studio-wall-visual.luau").read_text(encoding="utf-8")
+    return f"local wallVisual = (function()\n{module}\nend)()\n"
+
+
+def wall_visual_code(action, options):
+    return (
+        asset_package_loader() + traversal_evidence_loader() + wall_visual_loader()
+        + f"return game:GetService('HttpService'):JSONEncode(wallVisual.{action}({luau_json(options)}))"
+    )
+
+
 def attach_import_comparison(report, studio):
     compare = runpy.run_path(str(Path(__file__).with_name("compare-import-measurements.py")))["compare"]
     measurement = report.pop("measurement")
@@ -597,9 +781,10 @@ def gate_scenarios_loader():
     return f"local gateScenarios = (function()\n{source}\nend)()\n"
 
 
-def traversal_evidence_loader():
+def traversal_evidence_loader(*, include_wall_kit=True):
     source = Path(__file__).with_name("studio-traversal-evidence.luau").read_text(encoding="utf-8")
-    return path_traversal_fingerprint_code() + gate_scenarios_loader() + (
+    wall_loader = wall_kit_loader() if include_wall_kit else ""
+    return wall_loader + path_traversal_fingerprint_code() + gate_scenarios_loader() + (
         f"local traversalEvidence = (function()\n{source}\nend)()\n"
     )
 
@@ -636,10 +821,27 @@ def retest_code(action, options):
     )
 
 
+def traversal_avatar_loader():
+    source = Path(__file__).with_name("studio-traversal-avatar.luau").read_text(encoding="utf-8")
+    return f"local cloneSpawnedAvatar = (function()\n{source}\nend)()\n"
+
+
+def wall_traversal_code(phase, token, prepared=None, report=None):
+    options = {"phase": phase, "token": token}
+    if prepared is not None:
+        options["prepared"] = prepared
+    if report is not None:
+        options["report"] = report
+    options_code = f"local traversalOptions = {luau_json(options)}\n"
+    runner = Path(__file__).with_name("test-studio-wall-traversal.luau").read_text(encoding="utf-8")
+    loader = traversal_evidence_loader() if phase == "prepare" else wall_kit_loader()
+    return loader + traversal_avatar_loader() + options_code + runner
+
+
 def path_traversal_code(phase, token, prepared, *, graded=False, report=None):
     source = Path(__file__).with_name("test-studio-path-traversal.luau").read_text(encoding="utf-8")
     options = {"phase": phase, "token": token, "prepared": prepared}
-    loaders = path_traversal_fingerprint_code()
+    loaders = traversal_avatar_loader() + path_traversal_fingerprint_code()
     if graded:
         options["graded"] = True
         loaders += graded_traversal_loader()
@@ -659,6 +861,8 @@ def selection_code(args, *, release_scan=False, retest_preview_id=None, seat_ref
         options = {"scanId": str(uuid4())}
         if retest_preview_id is not None:
             options["retestPreviewId"] = retest_preview_id
+            if args.retest_wall_kit:
+                options["wallRetest"] = True
         if seat_refresh_id is not None:
             options["seatRefreshId"] = str(UUID(seat_refresh_id))
         if args.focus_folder_finding:
@@ -673,10 +877,14 @@ def selection_code(args, *, release_scan=False, retest_preview_id=None, seat_ref
         release_loaders = ""
         release_inputs = ""
         if release:
-            release_loaders = import_visual_loaders() + traversal_evidence_loader() + restore_baseline_loader() + (
-                'local readRestore = loadGlbRestoreBaseline()(studioImport, "releaseReader", nil, loadAssetPackage())\n'
+            release_loaders = (
+                import_visual_loaders() + traversal_evidence_loader(include_wall_kit=False) + restore_baseline_loader()
+                + wall_visual_loader() + wall_restore_result_loader()
+                + 'local readRestore = loadGlbRestoreBaseline()(studioImport, "releaseReader", nil, loadAssetPackage())\n'
             )
-            release_inputs = ", studioImport.pairedMeasurement, traversalEvidence, importVisualReviews, readRestore"
+            release_inputs = (
+                ", studioImport.pairedMeasurement, traversalEvidence, importVisualReviews, readRestore, nil, wallVisual, wallRestore"
+            )
         preview_loaders = ""
         if options.get("previewSeat"):
             preview_loaders = seat_import_loaders() + (
@@ -689,7 +897,7 @@ def selection_code(args, *, release_scan=False, retest_preview_id=None, seat_ref
             f"local folderOptions = {luau_json(options)}\n"
             f"local function checkFolder(inspectModel) return loadFolderCheck()(inspectModel, folderOptions{release_inputs}) end\n"
         )
-    return (
+    return wall_kit_loader() + (
         f"local pathOnly = {str(args.check_path).lower()}\n"
         f"local function checkAsset(...)\n{inspection_code(args)}\nend\n"
         f"local function checkPath(model, quiet)\n{placed_path_code('preview-path-grid.luau', args.clearance_height or 6)}\nend\n"
@@ -819,30 +1027,19 @@ def traversal_release_summary(report, gate_scenarios):
     return evidence
 
 
-async def test_path_traversal(args, studio, call_tool, run_studio, *, prepared=None):
-    token = str(uuid4())
-    gate_scenarios = args.test_gate_scenarios or (prepared is not None and "gates" in prepared)
-    graded = args.test_graded_walkway or gate_scenarios or prepared is not None
-    if prepared is None:
-        prepare = graded_traversal_prepare_code(gate_scenarios=gate_scenarios) if graded else path_replacement_code(args)
-        prepared = await run_studio(prepare)
-    if prepared["status"] != "READY":
-        return prepared
-
-    studio_id = studio["id"]
+async def run_traversal_play(studio, call_tool, run_studio, code, poll_seconds):
     may_have_started = True
     try:
         try:
-            await call_tool("start_stop_play", {"studio_id": studio_id, "is_start": True}, decode_json=False)
+            await call_tool("start_stop_play", {"studio_id": studio["id"], "is_start": True}, decode_json=False)
         except StudioToolRejected:
             may_have_started = False
             raise
         await wait_for_studio_mode(studio, call_tool, "Server")
-        report = await run_studio(path_traversal_code("play", token, prepared, graded=graded), "Server")
+        report = await run_studio(code("play"), "Server")
         if report["status"] == "STARTED":
-            poll = path_traversal_code("poll", token, prepared, graded=graded)
+            poll = code("poll")
             loop = asyncio.get_running_loop()
-            poll_seconds = 270 if gate_scenarios else 95 if prepared.get("junction") == "Cross" else 65 if graded else 40
             deadline = loop.time() + poll_seconds
             while loop.time() < deadline:
                 report = await run_studio(poll, "Server")
@@ -855,8 +1052,84 @@ async def test_path_traversal(args, studio, call_tool, run_studio, *, prepared=N
         # A lost Play reply can still leave Studio playing, so request Stop even if it times out.
         if may_have_started:
             await stop_traversal_play(studio, call_tool)
-
     report["playModeEnded"] = True
+    return report
+
+
+def wall_traversal_summary(report):
+    scenarios = []
+    for scenario in report.get("scenarios", ()):
+        trips = scenario["trips"]
+        scenarios.append({
+            "name": scenario["name"], "trips": len(trips),
+            "passed": sum(trip["status"] == "PASS" for trip in trips),
+            "crossed": sum(trip["observed"] == "CROSSED" for trip in trips),
+            "blocked": sum(trip["observed"] == "BLOCKED" for trip in trips),
+            "jumps": sum(trip["jumps"] for trip in trips),
+        })
+    return {"mode": "wall_kit", "status": report["status"], "rigType": report.get("rigType"),
+            "scenarios": scenarios, "reason": report.get("reason")}
+
+
+async def record_traversal_evidence(prepared, evidence, studio, run_studio):
+    if not prepared.get("revision"):
+        reason = prepared.get("revisionError", "Studio could not capture the tested asset revision.")
+        return {"status": "INVALID", "reason": reason}
+    save = traversal_evidence_loader() + (
+        f"local result = traversalEvidence.record({luau_json(prepared)}, {luau_json(evidence)})\n"
+        "return game:GetService('HttpService'):JSONEncode(result)"
+    )
+    try:
+        recorded = await run_studio(save)
+        entry = recorded.pop("historyEntry", None)
+        if entry is not None:
+            recorded.update(traversal_history["store"](studio, entry))
+        return recorded
+    except (OSError, RuntimeError, ValueError) as error:
+        return {"status": "ERROR", "reason": str(error)}
+
+
+async def test_wall_traversal(studio, call_tool, run_studio, *, prepared=None):
+    token = str(uuid4())
+    if prepared is None:
+        prepared = await run_studio(wall_traversal_code("prepare", token))
+    if prepared["status"] != "READY":
+        return prepared
+
+    trip_count = 2 * (len(prepared["targets"]) + prepared["doorways"])
+
+    def code(phase):
+        return wall_traversal_code(phase, token, prepared if phase == "play" else None)
+
+    report = await run_traversal_play(studio, call_tool, run_studio, code, 10 * trip_count + 20)
+    if report.get("scenarios"):
+        try:
+            report["viewport"] = await run_studio(wall_traversal_code("show", token, prepared, report))
+        except (OSError, RuntimeError, ValueError) as error:
+            report["viewportError"] = str(error)
+    if report["status"] in {"PASS", "ISSUE", "INCOMPLETE"}:
+        report["releaseEvidence"] = await record_traversal_evidence(
+            prepared, wall_traversal_summary(report), studio, run_studio,
+        )
+    return report
+
+
+async def test_path_traversal(args, studio, call_tool, run_studio, *, prepared=None):
+    token = str(uuid4())
+    gate_scenarios = args.test_gate_scenarios or (prepared is not None and "gates" in prepared)
+    graded = args.test_graded_walkway or gate_scenarios or prepared is not None
+    if prepared is None:
+        prepare = graded_traversal_prepare_code(gate_scenarios=gate_scenarios) if graded else path_replacement_code(args)
+        prepared = await run_studio(prepare)
+    if prepared["status"] != "READY":
+        return prepared
+
+    poll_seconds = 270 if gate_scenarios else 95 if prepared.get("junction") == "Cross" else 65 if graded else 40
+
+    def code(phase):
+        return path_traversal_code(phase, token, prepared, graded=graded)
+
+    report = await run_traversal_play(studio, call_tool, run_studio, code, poll_seconds)
     if args.test_path_module_replacement:
         report["previewId"] = str(args.test_path_module_replacement)
     viewport_report = report
@@ -884,24 +1157,10 @@ async def test_path_traversal(args, studio, call_tool, run_studio, *, prepared=N
             )
         except (OSError, RuntimeError, ValueError) as error:
             report["viewportError"] = str(error)
-    if graded and report["status"] in ("PASS", "ISSUE", "INCOMPLETE"):
-        if not prepared.get("revision"):
-            reason = prepared.get("revisionError", "Studio could not capture the tested walkway revision.")
-            report["releaseEvidence"] = {"status": "INVALID", "reason": reason}
-        else:
-            evidence = traversal_release_summary(report, gate_scenarios)
-            save = traversal_evidence_loader() + (
-                f"local result = traversalEvidence.record({luau_json(prepared)}, {luau_json(evidence)})\n"
-                "return game:GetService('HttpService'):JSONEncode(result)"
-            )
-            try:
-                recorded = await run_studio(save)
-                entry = recorded.pop("historyEntry", None)
-                if entry is not None:
-                    recorded.update(traversal_history["store"](studio, entry))
-                report["releaseEvidence"] = recorded
-            except (OSError, RuntimeError, ValueError) as error:
-                report["releaseEvidence"] = {"status": "ERROR", "reason": str(error)}
+    if graded and report["status"] in {"PASS", "ISSUE", "INCOMPLETE"}:
+        report["releaseEvidence"] = await record_traversal_evidence(
+            prepared, traversal_release_summary(report, gate_scenarios), studio, run_studio,
+        )
     return report
 
 
@@ -910,7 +1169,8 @@ def traversal_history_requests(report, studio):
     for index, asset in enumerate(report.get("assets", ()), 1):
         path = asset.pop("traversalPath", None)
         if path:
-            entries = traversal_history["load"](studio, path)
+            modes = ("wall_kit",) if asset.get("route") == "wall_kit" else traversal_history["MODES"]
+            entries = traversal_history["load"](studio, path, modes=modes)
             if entries:
                 requests.append({"index": index, "path": path, "entries": entries})
     return requests
@@ -936,7 +1196,78 @@ async def include_traversal_history(report, studio, run_studio):
         })
 
 
+def include_wall_visual_history(report, studio):
+    for asset in report.get("assets", ()):
+        snapshot = asset.pop("wallVisualSnapshot", None)
+        if snapshot is None:
+            continue
+        if snapshot.get("unverified"):
+            asset["wallVisualReview"] = {
+                "status": "PENDING", "unverified": True, "reason": snapshot["reason"],
+            }
+            continue
+
+        revision = snapshot["revision"]
+        live = snapshot.get("session")
+        saved = traversal_history["load"](studio, revision["path"], modes=("wall_visual",)).get("wall_visual")
+        if saved and (not live or saved["evidence"]["recordedAt"] >= live["evidence"]["recordedAt"]):
+            entry, source = saved, "local"
+        else:
+            entry, source = live, "session"
+        if not entry:
+            asset["wallVisualReview"] = {"status": "PENDING", "reason": "Inspect and record the wall kit's appearance."}
+        elif entry["revision"] != revision:
+            asset["wallVisualReview"] = {
+                "status": "PENDING", "stale": True, "source": source,
+                "reason": "The wall kit's appearance or module placement changed. Review it again.",
+            }
+        else:
+            asset["wallVisualReview"] = {**entry["evidence"], "source": source}
+
+
+def include_wall_restore_results(report, studio):
+    for asset in report.get("assets", ()):
+        evidence = asset.pop("wallRestoreSnapshot", None)
+        if evidence is None:
+            continue
+        if evidence["status"] != "MEASURED":
+            asset["wallRestoreCheck"] = evidence
+            continue
+        try:
+            source = evidence["original"]
+            validate_wall_source(source)
+            if (evidence["sourceKind"] not in {"BASELINE", "IMPORT_RECORD"}
+                    or not re.fullmatch(r"[0-9a-f]{64}", evidence["sha256"])
+                    or type(evidence["recordedAt"]) is not int or evidence["recordedAt"] <= 0):
+                raise ValueError("Invalid saved wall restore evidence.")
+            layout = compare_wall_restore(source, evidence["current"])
+            changes = evidence["contentChanges"]
+            recorded = glb_source(evidence["current"], studio)
+        except (KeyError, ValueError, TypeError):
+            asset["wallRestoreCheck"] = {"status": "UNVERIFIED", "reason": "The saved wall restore result could not be rechecked."}
+            continue
+        reasons = []
+        if layout["status"] != "PASS":
+            reasons.append("The module layout changed.")
+        if changes:
+            reasons.append("One or more mesh or appearance references changed or could not be verified.")
+        if evidence["sourceKind"] == "IMPORT_RECORD" and (
+            recorded["status"] != "RECORDED" or recorded.get("sha256") != evidence["sha256"]
+        ):
+            reasons.append("The GLB import record changed or is unavailable.")
+        asset["wallRestoreCheck"] = {
+            "status": "STALE" if reasons else "VERIFIED",
+            "reason": " ".join(reasons) if reasons else "The restored kit still matches its saved verification.",
+            "sourceModel": source["model"], "recordedAt": evidence["recordedAt"],
+            "glbSource": evidence["sourceKind"], "contentChanges": changes,
+            "modules": [row for row in layout["modules"] if row["findings"]],
+            "affectedSeams": layout["affectedSeams"],
+        }
+
+
 async def release_summary(report, studio, run_studio, *, visual_reviewed=()):
+    include_wall_visual_history(report, studio)
+    include_wall_restore_results(report, studio)
     await include_traversal_history(report, studio, run_studio)
     summarize = runpy.run_path(str(Path(__file__).with_name("summarize-release-readiness.py")))["summarize"]
     return summarize(report, visual_reviewed=visual_reviewed)
@@ -1105,12 +1436,15 @@ async def preview_release_export(args, studio, run_studio, directory):
         if asset["readiness"] == "READY":
             continue
         entry = {"model": asset["path"], "status": asset["readiness"], "findings": asset["findings"], "assetIndex": index}
-        for key in ("visualChecks", "traversalCheck", "importCheck", "importVisualReview", "restoreCheck", "blockingReviewCodes"):
+        for key in ("visualChecks", "traversalCheck", "importCheck", "importVisualReview", "wallVisualReview",
+                    "restoreCheck", "wallRestoreCheck", "blockingReviewCodes"):
             if key in asset:
                 entry[key] = asset[key]
         traversal = asset.get("traversalCheck", {})
         reason = asset.get("reason") or traversal.get("reason")
-        visual = asset.get("importVisualReview", {})
+        if asset.get("wallRestoreCheck", {}).get("status") in {"STALE", "UNVERIFIED"}:
+            reason = asset["wallRestoreCheck"]["reason"]
+        visual = asset.get("wallVisualReview") or asset.get("importVisualReview", {})
         if visual.get("status") == "FAIL" or asset["readiness"] == "NEEDS_VISUAL_REVIEW":
             reason = visual.get("reason") or reason
         if not reason and "restoreCheck" in asset:
@@ -1313,36 +1647,44 @@ async def import_release_packages(preview_id, run_studio):
                 "nextStep": "Check the destination folder in Studio before retrying the import."}
 
 
-async def preview_walkway_retests(args, studio, run_studio):
+async def preview_retests(args, studio, run_studio):
     scan = await run_studio(selection_code(args, release_scan=True))
     if "assets" not in scan:
         return scan
     history = {str(row["index"]): row["entries"] for row in traversal_history_requests(scan, studio)}
-    return await run_studio(retest_code("preview", {"scanId": scan["scanId"], "previewId": str(uuid4()), "history": history}))
+    return await run_studio(retest_code("preview", {
+        "scanId": scan["scanId"], "previewId": str(uuid4()), "history": history, "walls": args.preview_wall_retests,
+    }))
 
 
-async def retest_walkway(args, studio, call_tool, run_studio):
-    preview_id, job_index = args.retest_walkway
+async def retest_asset(args, studio, call_tool, run_studio):
+    walls = args.retest_wall_kit is not None
+    preview_id, job_index = args.retest_wall_kit or args.retest_walkway
     preview_id = str(UUID(preview_id))
     job_index = int(job_index)
     if not 1 <= job_index <= 40:
-        raise ValueError("Choose a job number from the walkway retest preview.")
-    prepared = await run_studio(retest_code("take", {"previewId": preview_id, "jobIndex": job_index}))
+        raise ValueError("Choose a job number from the retest preview.")
+    prepared = await run_studio(retest_code("take", {"previewId": preview_id, "jobIndex": job_index, "walls": walls}))
     if prepared["status"] != "READY":
         return prepared
-    test = await test_path_traversal(args, studio, call_tool, run_studio, prepared=prepared)
     gate_scenarios = "gates" in prepared
+    if walls:
+        test = await test_wall_traversal(studio, call_tool, run_studio, prepared=prepared)
+        mode = "wall_kit"
+    else:
+        test = await test_path_traversal(args, studio, call_tool, run_studio, prepared=prepared)
+        mode = "gate_scenarios" if gate_scenarios else "graded_walkway"
     result = {"status": test["status"], "model": test.get("model") or ".".join(["Workspace", *prepared["path"]]),
-              "mode": "gate_scenarios" if gate_scenarios else "graded_walkway", "jobIndex": job_index}
+              "mode": mode, "jobIndex": job_index}
     for key in ("reason", "playModeEnded", "gatesRestored", "gateVerificationError", "releaseEvidence", "viewport", "viewportError"):
         if key in test:
             result[key] = test[key]
     if "releaseEvidence" in test and test["status"] in {"PASS", "ISSUE", "INCOMPLETE"}:
-        result["test"] = traversal_release_summary(test, gate_scenarios)
+        result["test"] = wall_traversal_summary(test) if walls else traversal_release_summary(test, gate_scenarios)
     try:
         scan = await run_studio(selection_code(args, release_scan=True, retest_preview_id=preview_id))
         scan.update(studio=studio["name"], studioId=studio["id"])
-        result["release"] = await release_summary(scan, studio, run_studio)
+        result["release"] = await release_summary(scan, studio, run_studio, visual_reviewed=args.visual_reviewed)
     except (OSError, RuntimeError, ValueError) as error:
         result["release"] = {"status": "ERROR", "reason": str(error)}
     return result
@@ -1401,6 +1743,22 @@ async def check_motion(args, studio, call_tool, run_studio, *, prepared=None):
 
 async def inspect(args, *, import_options=None):
     glb_settings = glb_settings_args(args)
+    if args.save_wall_restore_baseline:
+        if args.wall_glb_sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", args.wall_glb_sha256):
+            raise ValueError("The recorded GLB SHA-256 must be 64 hexadecimal characters.")
+        wall_baseline_output = output_destination(args.save_wall_restore_baseline, ".json")
+    if args.verify_wall_kit_restore:
+        wall_baseline = read_wall_restore_baseline(args.wall_restore_baseline)
+        wall_glb = check_glb_backup(args.verify_wall_kit_restore, {"geometry", "color", "normal"})
+        if wall_glb["status"] != "LOCAL_GLB_CANDIDATE":
+            return {"status": "INVALID", "reason": "The selected GLB could not be verified.", "glb": wall_glb}
+        if "sha256" in wall_baseline:
+            wall_glb["expectedSha256"] = wall_baseline["sha256"]
+            if wall_glb["sha256"] != wall_glb["expectedSha256"]:
+                return {"status": "ISSUE", "reason": "The GLB differs from the file identified in the baseline.",
+                        "glb": {**wall_glb, "status": "MISMATCH", "source": "BASELINE"}}
+    wall_layout_file = args.preview_wall_kit or args.assemble_wall_kit
+    wall_layout = read_wall_layout(wall_layout_file) if wall_layout_file else None
     output = output_destination(args.output, ".rbxm") if args.export_package else None
     directory = release_output_directory(args.output_directory) if args.preview_release_export or args.export_release_folder else None
     baseline_path = args.save_asset_baseline or args.compare_asset_version
@@ -1466,16 +1824,19 @@ async def inspect(args, *, import_options=None):
             "clientInfo": {"name": "StudAsset3D", "version": "1"},
         })
         await exchange("notifications/initialized", {})
-        # The Studio proxy may start listening before the open place registers.
+        # Open places can register at different times after the Studio proxy starts.
+        exact_id = getattr(args, "exact_studio_id", False)
         for attempt in range(12):
             studios = (await call_tool("list_roblox_studios", {}))["studios"]
-            if studios or attempt == 11:
+            if any(matches_studio(studio, args.studio, exact_id) for studio in studios) or attempt == 11:
                 break
             await asyncio.sleep(0.35)
-        studio = select_studio(studios, args.studio, id_only=getattr(args, "exact_studio_id", False))
+        studio = select_studio(studios, args.studio, id_only=exact_id)
         if (args.check_release or args.test_graded_walkway or args.test_gate_scenarios
-                or args.preview_walkway_retests or args.retest_walkway or args.preview_release_export or args.export_release_folder
-                or args.record_glb_import or args.preview_glb_restore or args.preview_package):
+                or args.preview_walkway_retests or args.retest_walkway or args.preview_wall_retests or args.retest_wall_kit
+                or args.preview_release_export or args.export_release_folder
+                or args.test_wall_traversal or args.record_wall_visual_review or args.record_glb_import
+                or args.verify_wall_kit_restore or args.preview_glb_restore or args.preview_package):
             studio = traversal_history["with_local_file"](studio)
 
         async def run_studio(code, datamodel="Edit"):
@@ -1503,10 +1864,52 @@ async def inspect(args, *, import_options=None):
             report = await run_studio(import_rotation_code(args.apply_import_rotation))
             if report["status"] == "APPLIED":
                 attach_import_comparison(report, studio)
+        elif args.test_wall_traversal:
+            report = await test_wall_traversal(studio, call_tool, run_studio)
+        elif args.save_wall_restore_baseline:
+            report = await run_studio(wall_restore_code())
+            if report["status"] == "MEASURED":
+                if report["wallCheck"]["status"] != "PASS":
+                    report.update(status="INVALID", reason="The original layout needs passing seams.")
+                else:
+                    baseline = {"format": "StudAsset3D.WallRestore", "version": 1, "source": report}
+                    if args.wall_glb_sha256:
+                        baseline["sha256"] = args.wall_glb_sha256.lower()
+                    write_baseline(wall_baseline_output, (json.dumps(baseline, allow_nan=False) + "\n").encode("utf-8"))
+                    report = {"status": "BASELINE_SAVED", "model": report["model"],
+                              "baselineFile": str(wall_baseline_output), "moduleCount": len(report["modules"])}
+        elif args.verify_wall_kit_restore:
+            capture_id = str(uuid4()) if args.record_wall_restore_result else None
+            report = await run_studio(wall_restore_code("capture", {"id": capture_id} if capture_id else None))
+            if report["status"] == "MEASURED":
+                recorded = glb_source(report, studio)
+                blocked_source = verify_wall_import_source(wall_glb, recorded, wall_baseline)
+                report = blocked_source or compare_wall_restore(wall_baseline["source"], report)
+                report["glbImport"] = {key: value for key, value in recorded.items() if key != "sha256"}
+                if capture_id and report["status"] == "PASS":
+                    result = await run_studio(wall_restore_code("record", {
+                        "id": capture_id, "source": wall_baseline["source"],
+                        "sha256": wall_glb["sha256"], "sourceKind": wall_glb["source"],
+                    }))
+                    report["releaseRecord"] = result
+                    if result["status"] != "RECORDED":
+                        report.update(status="BLOCKED", reason=result["reason"])
+            report.update(glb=wall_glb, baselineFile=str(args.wall_restore_baseline))
+        elif args.check_wall_kit or wall_layout is not None:
+            report = await run_studio(wall_kit_code(wall_layout, preview=bool(args.preview_wall_kit)))
         elif args.test_seat_import:
             report = await test_seat_import(args, studio, run_studio)
         elif args.preview_seat_import or args.apply_seat_import:
             report = await seat_import(args, studio, run_studio)
+        elif args.focus_wall_visual:
+            report = await run_studio(wall_visual_code("focus", args.focus_wall_visual))
+        elif args.record_wall_visual_review:
+            review_id, verdict = args.record_wall_visual_review
+            report = await run_studio(wall_visual_code("record", {
+                "reviewId": str(UUID(review_id)), "verdict": verdict, "reason": args.visual_review_reason,
+            }))
+            if entry := report.pop("historyEntry", None):
+                report.update(traversal_history["store"](studio, entry))
         elif args.focus_import_visual:
             report = await run_studio(import_visual_code(args.focus_import_visual))
             if report["status"] == "REVIEW":
@@ -1526,10 +1929,10 @@ async def inspect(args, *, import_options=None):
             report = await run_studio(path_replacement_code(args))
         elif args.test_path_module_replacement or args.test_graded_walkway or args.test_gate_scenarios:
             report = await test_path_traversal(args, studio, call_tool, run_studio)
-        elif args.preview_walkway_retests:
-            report = await preview_walkway_retests(args, studio, run_studio)
-        elif args.retest_walkway:
-            report = await retest_walkway(args, studio, call_tool, run_studio)
+        elif args.preview_walkway_retests or args.preview_wall_retests:
+            report = await preview_retests(args, studio, run_studio)
+        elif args.retest_walkway or args.retest_wall_kit:
+            report = await retest_asset(args, studio, call_tool, run_studio)
         elif args.preview_release_export:
             report = await preview_release_export(args, studio, run_studio, directory)
         elif args.export_release_folder:
@@ -1577,6 +1980,19 @@ def build_parser():
     parser.add_argument("--kind", choices=("inanimate", "plant", "animal"),
                         help="use this stud rule for the current check without saving it on the model")
     action = parser.add_mutually_exclusive_group()
+    action.add_argument("--test-wall-traversal", action="store_true",
+                        help="walk the selected Slate wall kit in Play Mode with open and obstructed doorways")
+    action.add_argument("--check-wall-kit", action="store_true", help="check the selected Slate wall kit")
+    action.add_argument("--verify-wall-kit-restore", type=Path, metavar="GLB",
+                        help="compare a restored Slate wall kit and check the recorded GLB fingerprint")
+    action.add_argument("--save-wall-restore-baseline", type=Path, metavar="JSON",
+                        help="save original Slate wall layout measurements to a new local JSON")
+    parser.add_argument("--wall-restore-baseline", type=Path, metavar="JSON", help="original Slate wall layout baseline")
+    parser.add_argument("--record-wall-restore-result", action="store_true",
+                        help="record a passing wall restore result for release readiness")
+    parser.add_argument("--wall-glb-sha256", help="SHA-256 recorded for the GLB used in the restore")
+    action.add_argument("--preview-wall-kit", type=Path, metavar="LAYOUT", help="check a Slate wall layout before assembly")
+    action.add_argument("--assemble-wall-kit", type=Path, metavar="LAYOUT", help="assemble the approved Slate wall layout")
     action.add_argument("--check-selection", action="store_true",
                         help="choose the Studio check for a selected model, assembled path, or editable clip")
     action.add_argument("--check-folder", action="store_true",
@@ -1587,6 +2003,10 @@ def build_parser():
                         help="preview retests for changed graded walkways in the selected folder")
     action.add_argument("--retest-walkway", nargs=2, metavar=("PREVIEW_ID", "JOB_NUMBER"),
                         help="run one approved walkway retest from the same Studio folder preview")
+    action.add_argument("--preview-wall-retests", action="store_true",
+                        help="preview retests for changed Slate wall kits in the selected folder")
+    action.add_argument("--retest-wall-kit", nargs=2, metavar=("PREVIEW_ID", "JOB_NUMBER"),
+                        help="run one approved wall kit retest from the same Studio folder preview")
     action.add_argument("--save-asset-baseline", type=Path, metavar="OUTPUT_JSON",
                         help="save the selected asset's dimensions, pivot, and attachments to a new JSON file")
     action.add_argument("--compare-asset-version", type=Path, metavar="BASELINE_JSON",
@@ -1630,6 +2050,10 @@ def build_parser():
                         help="observed local front of the original mesh when comparing or saving the restore pair")
     parser.add_argument("--restored-local-front", choices=("+X", "-X", "+Z", "-Z"),
                         help="observed local front of the restored mesh when comparing or saving the restore pair")
+    action.add_argument("--focus-wall-visual", choices=("upper", "opposite", "underside"),
+                        help="frame the selected Slate wall kit for a visual review")
+    action.add_argument("--record-wall-visual-review", nargs=2, metavar=("REVIEW_ID", "VERDICT"),
+                        help="record pass, fail, or pending for the focused Slate wall kit")
     action.add_argument("--focus-import-visual", choices=("front", "upper", "opposite", "underside"),
                         help="frame the paired import for a visual texture check in Studio")
     action.add_argument("--record-import-visual-review", nargs=2, metavar=("REVIEW_ID", "VERDICT"),
@@ -1671,7 +2095,7 @@ def build_parser():
     parser.add_argument("--preview-seat-finding", action="store_true",
                         help="open a placement preview for a numbered mesh gap finding selected with --focus-folder-finding")
     parser.add_argument("--visual-reviewed", action="append", default=[], metavar="MODEL_PATH",
-                        help="exact path of a model with completed visual review; repeat for --check-release")
+                        help="exact path of a model with completed visual review; repeat for additional models")
     parser.add_argument("--focus-attachment", action="append", default=[], metavar="NAME",
                         help="one segment of a changed attachment's relative path; repeat from parent to attachment")
     return parser
@@ -1680,6 +2104,12 @@ def build_parser():
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    if args.wall_restore_baseline and not args.verify_wall_kit_restore:
+        parser.error("--wall-restore-baseline requires --verify-wall-kit-restore.")
+    if args.record_wall_restore_result and not args.verify_wall_kit_restore:
+        parser.error("--record-wall-restore-result requires --verify-wall-kit-restore.")
+    if args.wall_glb_sha256 and not args.save_wall_restore_baseline:
+        parser.error("--wall-glb-sha256 requires --save-wall-restore-baseline.")
     if args.verify_glb_restore is not None or args.save_glb_restore_baseline is not None:
         source_model = args.verify_glb_restore if args.verify_glb_restore is not None else args.save_glb_restore_baseline
         if not source_model.strip() or not args.restore_front:
@@ -1689,12 +2119,16 @@ def main():
     if args.kind and (args.preview_stud_repair or args.apply_stud_repair or args.preview_package
                       or args.export_package or args.check_selection or args.check_path or args.check_motion
                       or args.preview_import_rotation or args.apply_import_rotation or args.focus_import_visual
-                      or args.record_import_visual_review or args.begin_glb_import or args.record_glb_import or args.preview_glb_restore
+                      or args.record_import_visual_review or args.focus_wall_visual or args.record_wall_visual_review
+                      or args.begin_glb_import or args.record_glb_import or args.preview_glb_restore
                       or args.verify_glb_restore or args.save_glb_restore_baseline or args.recheck_glb_restore
                       or args.record_glb_restore_visual
                       or args.preview_seat_import or args.apply_seat_import
+                      or args.check_wall_kit or args.verify_wall_kit_restore or args.save_wall_restore_baseline or args.preview_wall_kit
+                      or args.assemble_wall_kit or args.test_wall_traversal
                       or args.check_folder or args.check_release or args.focus_folder_finding
-                      or args.preview_walkway_retests or args.retest_walkway or args.preview_release_export or args.export_release_folder
+                      or args.preview_walkway_retests or args.retest_walkway or args.preview_wall_retests or args.retest_wall_kit
+                      or args.preview_release_export or args.export_release_folder
                       or args.preview_release_import or args.import_release_packages
                       or args.save_asset_baseline or args.compare_asset_version
                       or args.preview_path_module_replacement or args.apply_path_module_replacement
@@ -1714,10 +2148,13 @@ def main():
         parser.error("--backup-glb requires --preview-package.")
     if args.release_backup_glb and not args.preview_release_export:
         parser.error("--release-backup-glb requires --preview-release-export.")
-    if args.visual_reviewed and not (args.check_release or args.preview_release_export):
-        parser.error("--visual-reviewed requires --check-release or --preview-release-export.")
-    if args.visual_review_reason and not (args.record_import_visual_review or args.record_glb_restore_visual):
+    if args.visual_reviewed and not (args.check_release or args.preview_release_export or args.retest_wall_kit):
+        parser.error("--visual-reviewed requires --check-release, --preview-release-export, or --retest-wall-kit.")
+    if args.visual_review_reason and not (args.record_import_visual_review or args.record_glb_restore_visual
+                                          or args.record_wall_visual_review):
         parser.error("--visual-review-reason requires a visual recording action.")
+    if args.record_wall_visual_review and not args.studio:
+        parser.error("--record-wall-visual-review requires --studio with the returned studioId.")
     if args.record_import_visual_review and not args.studio:
         parser.error("--record-import-visual-review requires --studio with the returned studioId.")
     if args.record_glb_restore_visual and not args.studio:
@@ -1748,20 +2185,24 @@ def main():
         parser.error("--test-path-module-replacement requires --studio with the returned studioId.")
     if args.retest_walkway and not args.studio:
         parser.error("--retest-walkway requires --studio with the returned studioId.")
-    args.exact_studio_id = bool(args.focus_folder_finding or args.apply_path_module_replacement or args.retest_walkway
+    if args.retest_wall_kit and not args.studio:
+        parser.error("--retest-wall-kit requires --studio with the returned studioId.")
+    args.exact_studio_id = bool(args.focus_folder_finding or args.apply_path_module_replacement or args.retest_walkway or args.retest_wall_kit
                                 or args.test_path_module_replacement or args.export_release_folder or args.import_release_packages
                                 or args.apply_import_rotation or args.record_import_visual_review or args.apply_seat_import
-                                or args.record_glb_import or args.record_glb_restore_visual)
+                                or args.record_glb_import or args.record_glb_restore_visual or args.record_wall_visual_review)
     try:
         report = asyncio.run(inspect(args))
     except (OSError, RuntimeError, ValueError) as error:
         print(json.dumps({"status": "ERROR", "reason": str(error)}))
         return 1
     print(json.dumps(report, indent=2))
-    if args.save_glb_restore_baseline:
+    if args.save_glb_restore_baseline or args.save_wall_restore_baseline:
         return int(report["status"] != "BASELINE_SAVED")
-    if args.test_seat_import:
+    if args.test_seat_import or args.check_wall_kit or args.verify_wall_kit_restore or args.test_wall_traversal or args.retest_wall_kit:
         return int(report["status"] != "PASS")
+    if args.preview_wall_kit or args.assemble_wall_kit:
+        return int(report["status"] != ("PREVIEW" if args.preview_wall_kit else "ASSEMBLED"))
     return int(report["status"] in ("INVALID", "BLOCKED", "MANUAL_SETTINGS_REQUIRED"))
 
 

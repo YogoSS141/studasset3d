@@ -22,6 +22,8 @@ def visual_checks(asset):
         checks = ["Inspect the visible stud pattern on all six sides in Studio, including the underside."]
     else:
         checks = ["Confirm the intended stud coverage and inspect those surfaces in Studio."]
+    if asset.get("route") == "wall_kit":
+        checks.append("Inspect visible colors and the stud alignment across the wall seams in Studio.")
     if "importCheck" in asset or "restoreCheck" in asset:
         checks.append("Inspect visible materials, colors, and UV placement on the imported mesh in Studio.")
     return checks
@@ -74,15 +76,21 @@ def summarize(scan, *, visual_reviewed=()):
         if studio_needs_review and blocking_review_codes:
             asset["blockingReviewCodes"] = blocking_review_codes
         traversal_status = None
-        if asset.get("route") == "graded_path":
+        route = asset.get("route")
+        if route in {"graded_path", "wall_kit"}:
+            target = "wall kit" if route == "wall_kit" else "walkway"
             traversal = asset.setdefault("traversalCheck", {
-                "status": "NOT_RUN", "reason": "Run an avatar traversal test for this walkway.",
+                "status": "NOT_RUN", "reason": f"Run an avatar traversal test for this {target}.",
             })
             traversal_status = traversal["status"]
 
         restore = asset.get("restoreCheck")
         restore_status = None
+        wall_restore_status = asset.get("wallRestoreCheck", {}).get("status")
         visual_statuses = []
+        if wall_visual := asset.get("wallVisualReview"):
+            if any(key in wall_visual for key in ("recordedAt", "stale", "unverified")):
+                visual_statuses.append(wall_visual["status"])
         if import_visual := asset.get("importVisualReview"):
             visual_statuses.append(import_visual["status"])
         if restore:
@@ -100,7 +108,7 @@ def summarize(scan, *, visual_reviewed=()):
         if "ISSUE" in (asset["status"], import_status, traversal_status, restore_status) or "FAIL" in visual_statuses:
             readiness = "NEEDS_FIX"
         elif (studio_needs_review or import_needs_review or traversal_status not in {None, "PASS"}
-              or restore_status not in {None, "PASS"}):
+              or restore_status not in {None, "PASS"} or wall_restore_status not in {None, "VERIFIED"}):
             readiness = "NEEDS_REVIEW"
         elif not asset["visualReviewed"]:
             readiness = "NEEDS_VISUAL_REVIEW"

@@ -1,4 +1,3 @@
-local players = game:GetService("Players")
 local run = game:GetService("RunService")
 local http = game:GetService("HttpService")
 local core = game:GetService("CoreGui")
@@ -50,27 +49,6 @@ end
 
 local function vectorArray(vector)
     return {vector.X, vector.Y, vector.Z}
-end
-
-local function makeRig(testDeadline)
-    local deadline = math.min(os.clock() + 10, testDeadline)
-    repeat
-        local player = players:GetPlayers()[1]
-        local character = player and player.Character
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        if character and humanoid and humanoid.RootPart and humanoid.Health > 0 then
-            local archivable = character.Archivable
-            character.Archivable = true
-            local ok, clone = pcall(character.Clone, character)
-            character.Archivable = archivable
-            if not ok or not clone then return nil end
-            for _, item in clone:GetDescendants() do
-                if item:IsA("BaseScript") then item:Destroy() end
-            end
-            return clone
-        end
-        task.wait(0.1)
-    until os.clock() >= deadline
 end
 
 local function traverse(rig, humanoid, root, route, direction, testDeadline, gateIssue)
@@ -298,7 +276,7 @@ local function start()
         local rig
         local swapped = false
         local function spawnRig(at, testDeadline)
-            rig = makeRig(testDeadline)
+            rig = cloneSpawnedAvatar(testDeadline)
             if not rig then return nil, "Studio did not spawn an avatar to copy for the traversal." end
             local humanoid = rig:FindFirstChildOfClass("Humanoid")
             local root = rig:FindFirstChild("HumanoidRootPart")

@@ -32,6 +32,12 @@ APPLY_IMPORT_ROTATION = "apply_import_rotation"
 PREVIEW_SEAT_IMPORT = "preview_seat_import"
 APPLY_SEAT_IMPORT = "apply_seat_import"
 TEST_SEAT_IMPORT = "test_seat_import"
+CHECK_WALL_KIT = "check_wall_kit"
+VERIFY_WALL_KIT_RESTORE = "verify_wall_kit_restore"
+SAVE_WALL_RESTORE_BASELINE = "save_wall_restore_baseline"
+TEST_WALL_TRAVERSAL = "test_wall_traversal"
+FOCUS_WALL_VISUAL = "focus_wall_visual"
+RECORD_WALL_VISUAL = "record_wall_visual_review"
 FOCUS_IMPORT_VISUAL = "focus_import_visual"
 RECORD_IMPORT_VISUAL = "record_import_visual_review"
 PREVIEW_GLB_RESTORE = "preview_glb_restore"
@@ -90,12 +96,14 @@ TEST_GRADED_WALKWAY = "test_graded_walkway"
 TEST_GATE_SCENARIOS = "test_gate_scenarios"
 PREVIEW_RETESTS = "preview_walkway_retests"
 RETEST_WALKWAY = "retest_walkway"
+PREVIEW_WALL_RETESTS = "preview_wall_retests"
+RETEST_WALL_KIT = "retest_wall_kit"
 PREVIEW_RELEASE_EXPORT = "preview_release_export"
 EXPORT_RELEASE_FOLDER = "export_release_folder"
 PREVIEW_RELEASE_IMPORT = "preview_release_import"
 IMPORT_RELEASE_PACKAGES = "import_release_packages"
 ACTIONS = {"apply_stud_repair", "export_asset_package", APPLY_PATH_REPLACEMENT, TEST_PATH_REPLACEMENT,
-           RETEST_WALKWAY, EXPORT_RELEASE_FOLDER, IMPORT_RELEASE_PACKAGES, APPLY_IMPORT_ROTATION, APPLY_SEAT_IMPORT}
+           RETEST_WALKWAY, RETEST_WALL_KIT, EXPORT_RELEASE_FOLDER, IMPORT_RELEASE_PACKAGES, APPLY_IMPORT_ROTATION, APPLY_SEAT_IMPORT}
 RELEASE_DIRECTORY_INPUT = {"type": "string", "minLength": 1,
                            "description": "Absolute path to an existing local directory for the .rbxm files."}
 FOCUS_TOOL = "focus_folder_finding"
@@ -105,10 +113,11 @@ BASELINE_TOOL = "save_asset_baseline"
 VERSION_TOOL = "compare_asset_version"
 VERSION_TOOLS = {BASELINE_TOOL, VERSION_TOOL}
 STRUCTURED_REPORT_TOOLS = ACTIONS | FOLDER_TOOLS | VERSION_TOOLS | {
-    PREVIEW_PATH_REPLACEMENT, TEST_GRADED_WALKWAY, TEST_GATE_SCENARIOS, PREVIEW_RETESTS,
+    PREVIEW_PATH_REPLACEMENT, TEST_GRADED_WALKWAY, TEST_GATE_SCENARIOS, PREVIEW_RETESTS, PREVIEW_WALL_RETESTS,
     PREVIEW_RELEASE_EXPORT, PREVIEW_RELEASE_IMPORT, PREVIEW_IMPORT_ROTATION, FOCUS_IMPORT_VISUAL, RECORD_IMPORT_VISUAL,
-    PREVIEW_SEAT_IMPORT, TEST_SEAT_IMPORT, PREVIEW_GLB_RESTORE, VERIFY_GLB_RESTORE, SAVE_GLB_RESTORE_BASELINE,
-    RECHECK_GLB_RESTORE, RECORD_GLB_RESTORE_VISUAL, BEGIN_GLB_IMPORT, RECORD_GLB_IMPORT,
+    PREVIEW_SEAT_IMPORT, TEST_SEAT_IMPORT, CHECK_WALL_KIT, TEST_WALL_TRAVERSAL, PREVIEW_GLB_RESTORE, VERIFY_GLB_RESTORE, SAVE_GLB_RESTORE_BASELINE,
+    RECHECK_GLB_RESTORE, RECORD_GLB_RESTORE_VISUAL, BEGIN_GLB_IMPORT, RECORD_GLB_IMPORT, FOCUS_WALL_VISUAL, RECORD_WALL_VISUAL,
+    VERIFY_WALL_KIT_RESTORE, SAVE_WALL_RESTORE_BASELINE,
 }
 FOCUS_INPUTS = {
     "studioId": {**ACTION_INPUTS["studioId"], "description": "Exact Studio session ID from the folder results."},
@@ -117,6 +126,17 @@ FOCUS_INPUTS = {
     "findingIndex": {"type": "integer", "minimum": 1, "maximum": 6, "description": "One-based finding number in that asset row."},
 }
 TOOLS = {
+    FOCUS_WALL_VISUAL: (
+        "--focus-wall-visual",
+        "Frame the selected Slate wall kit in Studio Edit Mode for inspection of its colors, studs, and seams. "
+        "Returns a reviewId for the current visible revision. Use upper, opposite, or underside.",
+    ),
+    RECORD_WALL_VISUAL: (
+        "--record-wall-visual-review",
+        "Record the observed visual result for the selected Slate wall kit using the exact Studio ID and reviewId "
+        "from focus_wall_visual. Pass requires all required faces and seams to have been inspected in the viewport. "
+        "Saved locally for an identified place. Use pending for an obstructed view and describe any failure.",
+    ),
     FOCUS_IMPORT_VISUAL: (
         "--focus-import-visual",
         "Frame a selected paired Blender import in the open Studio viewport for a manual texture check. "
@@ -169,7 +189,7 @@ TOOLS = {
     RECORD_GLB_IMPORT: (
         "--record-glb-import",
         "After importing the captured file, record that source for the newly imported, selected rigid "
-        "single-mesh Model in the same Edit session. Call only after confirming the actual file used. "
+        "Model in the same Edit session. Supports a single MeshPart or a multi-mesh kit. Call only after confirming the actual file used. "
         "Pass settings when the import scale, pivot, and intended world front are confirmed. "
         "Requires the original importId, studioId and file path. For identified places, writes local history "
         "and adds references to the original model and mesh under ServerStorage.",
@@ -201,6 +221,27 @@ TOOLS = {
         "Apply the approved preview_seat_import in one Studio Undo action. Requires the same selection and "
         "the preview's studioId and previewId. Rechecks the support and vertical path and verifies the new gap. "
         "For a placement started from a numbered folder finding, returns a fresh release summary for that folder.",
+    ),
+    TEST_WALL_TRAVERSAL: (
+        "--test-wall-traversal",
+        "Walk a copy of the spawned avatar through the selected Slate kit's open doorways and against each straight wall. "
+        "Repeats doorway walks with temporary obstructions from both directions. Reports stop points and returns to Edit Mode.",
+    ),
+    CHECK_WALL_KIT: (
+        "--check-wall-kit",
+        "Check the selected Slate wall kit in Studio Edit Mode. Measures seams, authored stud-grid alignment, and "
+        "doorway clearance, and shows temporary viewport markers for findings.",
+    ),
+    VERIFY_WALL_KIT_RESTORE: (
+        "--verify-wall-kit-restore",
+        "Check the selected Slate layout's recorded GLB fingerprint and compare against its saved original measurements. "
+        "Reports missing, resized, moved, or rotated modules and affected seams. "
+        "Set recordResult only when asked to save a passing result for release readiness.",
+    ),
+    SAVE_WALL_RESTORE_BASELINE: (
+        "--save-wall-restore-baseline",
+        "Save the original Slate layout's module measurements to a new local JSON. Use the original layout with passing seams. "
+        "Supply a recorded GLB fingerprint only for a legacy import without a linked record.",
     ),
     "check_selection": (
         "--check-selection",
@@ -235,6 +276,16 @@ TOOLS = {
         "preview ID, and job number. Revalidates the targets, runs the avatar test, restores Edit Mode, "
         "and refreshes release readiness for the selected folder. Run approved jobs sequentially. "
         "Allow up to six minutes per gate job.",
+    ),
+    PREVIEW_WALL_RETESTS: (
+        "--preview-wall-retests",
+        "Preview Slate wall kits with stale avatar tests in the selected Studio folder. Lists runnable jobs, "
+        "current results that can be skipped, and wall or test findings that need attention. Present the jobs for approval.",
+    ),
+    RETEST_WALL_KIT: (
+        "--retest-wall-kit",
+        "Run one approved wall kit job from the same preview using its exact Studio ID, preview ID, and job number. "
+        "Recheck the layout, run the avatar test, return to Edit Mode, and refresh release readiness. Run jobs sequentially.",
     ),
     PREVIEW_RELEASE_EXPORT: (
         "--preview-release-export",
@@ -346,6 +397,8 @@ async def list_tools() -> list[types.Tool]:
         name=BLENDER_TOOL,
         description="Inspect selected Blender meshes in Object Mode through the enabled StudAsset3D add-on. "
                     "Reports size, origin, axes, UV and stud normal-map packing issues. "
+                    "Pass glb_budget for pre-export measurements and the PaintUV check; {} omits budget limits. "
+                    "Pass paint_uv to check a different named paint UV map. "
                     "Use studded=false for an intentional smooth finish. Changes no Blender scene data.",
         inputSchema={
             "type": "object",
@@ -404,7 +457,7 @@ async def list_tools() -> list[types.Tool]:
                 properties["output"] = OUTPUT_INPUT
             if name == EXPORT_RELEASE_FOLDER:
                 properties["outputDirectory"] = RELEASE_DIRECTORY_INPUT
-            if name == RETEST_WALKWAY:
+            if name in {RETEST_WALKWAY, RETEST_WALL_KIT}:
                 properties["jobIndex"] = {"type": "integer", "minimum": 1, "maximum": 40,
                                           "description": "One-based job number approved from the preview."}
             required = list(properties)
@@ -413,10 +466,15 @@ async def list_tools() -> list[types.Tool]:
         if name == FOCUS_IMPORT_VISUAL:
             properties["view"] = {"type": "string", "enum": ["front", "upper", "opposite", "underside"]}
             required = ["view"]
-                    "Pass glb_budget for pre-export measurements and the PaintUV check; {} omits budget limits. "
-                    "Pass paint_uv to check a different named paint UV map. "
-        if name in {RECORD_IMPORT_VISUAL, RECORD_GLB_RESTORE_VISUAL}:
-            review_tool = "focus_import_visual" if name == RECORD_IMPORT_VISUAL else "recheck_glb_restore"
+        if name == FOCUS_WALL_VISUAL:
+            properties["view"] = {"type": "string", "enum": ["upper", "opposite", "underside"]}
+            required = ["view"]
+        if name in {RECORD_IMPORT_VISUAL, RECORD_GLB_RESTORE_VISUAL, RECORD_WALL_VISUAL}:
+            review_tool = {
+                RECORD_IMPORT_VISUAL: FOCUS_IMPORT_VISUAL,
+                RECORD_GLB_RESTORE_VISUAL: RECHECK_GLB_RESTORE,
+                RECORD_WALL_VISUAL: FOCUS_WALL_VISUAL,
+            }[name]
             properties = {
                 "studioId": ACTION_INPUTS["studioId"],
                 "reviewId": {**ACTION_INPUTS["previewId"], "description": f"Exact reviewId from {review_tool}."},
@@ -427,6 +485,22 @@ async def list_tools() -> list[types.Tool]:
         if name in {BEGIN_GLB_IMPORT, PREVIEW_GLB_RESTORE}:
             properties["file"] = GLB_FILE_INPUT
             required = ["file"]
+        if name == VERIFY_WALL_KIT_RESTORE:
+            properties.update(
+                file=GLB_FILE_INPUT,
+                baseline={"type": "string", "minLength": 1,
+                          "description": "Absolute path to the saved original wall layout JSON."},
+                recordResult={"type": "boolean", "default": False,
+                              "description": "Record a passing result on the restored Model for release checks."},
+            )
+            required = ["file", "baseline"]
+        if name == SAVE_WALL_RESTORE_BASELINE:
+            properties.update(
+                output={**OUTPUT_INPUT, "description": "Absolute path to a new local baseline JSON."},
+                recordedSha256={"type": "string", "pattern": r"^[0-9a-fA-F]{64}$",
+                                "description": "Previously confirmed GLB SHA-256 for a legacy restore without an import record."},
+            )
+            required = ["output"]
         if name == PREVIEW_GLB_RESTORE:
             properties["verifiedSettings"] = {
                 **GLB_SETTINGS_INPUT, "description": "Use only after manually verifying all three settings for a legacy import."
@@ -482,7 +556,7 @@ async def list_tools() -> list[types.Tool]:
             properties["files"] = {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1},
                                    "description": "Absolute paths to the local StudAsset3D .rbxm files to verify."}
             required = ["files"]
-        if name in {RELEASE_TOOL, PREVIEW_RELEASE_EXPORT}:
+        if name in {RELEASE_TOOL, PREVIEW_RELEASE_EXPORT, RETEST_WALL_KIT}:
             properties["visual_reviewed"] = {
                 "type": "array", "items": {"type": "string", "minLength": 1},
                 "uniqueItems": True, "maxItems": 40,
@@ -500,8 +574,8 @@ async def list_tools() -> list[types.Tool]:
                          "required": required, "additionalProperties": False},
             outputSchema=REPORT_SCHEMA,
             annotations=types.ToolAnnotations(
-                readOnlyHint=name in {"check_asset_folder", RELEASE_TOOL, PREVIEW_RETESTS,
-                                      PREVIEW_RELEASE_EXPORT, PREVIEW_RELEASE_IMPORT, PREVIEW_IMPORT_ROTATION,
+                readOnlyHint=name in {"check_asset_folder", CHECK_WALL_KIT, RELEASE_TOOL, PREVIEW_RETESTS, PREVIEW_WALL_RETESTS,
+                                      PREVIEW_RELEASE_EXPORT, PREVIEW_RELEASE_IMPORT, PREVIEW_IMPORT_ROTATION, FOCUS_WALL_VISUAL,
                                       PREVIEW_SEAT_IMPORT, PREVIEW_GLB_RESTORE, VERIFY_GLB_RESTORE,
                                       RECHECK_GLB_RESTORE},
                 destructiveHint=name in {"apply_stud_repair", APPLY_PATH_REPLACEMENT}, openWorldHint=False,
@@ -524,7 +598,7 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
     flag, _ = TOOLS[name]
     is_action = name in ACTIONS
     try:
-        if name in {RECORD_IMPORT_VISUAL, RECORD_GLB_RESTORE_VISUAL}:
+        if name in {RECORD_IMPORT_VISUAL, RECORD_GLB_RESTORE_VISUAL, RECORD_WALL_VISUAL}:
             review_id = str(UUID(arguments["reviewId"]))
             command = [flag, review_id, arguments["verdict"], "--studio=" + arguments["studioId"]]
             if "reason" in arguments:
@@ -540,7 +614,7 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
                 command.append("--preview-seat-finding")
         elif is_action:
             preview_id = UUID(arguments["previewId"])
-            if name == RETEST_WALKWAY:
+            if name in {RETEST_WALKWAY, RETEST_WALL_KIT}:
                 command = [flag, str(preview_id), str(arguments["jobIndex"]), "--studio=" + arguments["studioId"]]
             else:
                 command = [f"{flag}={preview_id}", "--studio=" + arguments["studioId"]]
@@ -556,10 +630,18 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
                 command.extend("--focus-attachment=" + part for part in arguments.get("focus_attachment", []))
             elif name == PREVIEW_RELEASE_IMPORT:
                 command = [f"{flag}={path}" for path in arguments["files"]]
-            elif name == FOCUS_IMPORT_VISUAL:
+            elif name in {FOCUS_IMPORT_VISUAL, FOCUS_WALL_VISUAL}:
                 command = [flag + "=" + arguments["view"]]
             elif name in {BEGIN_GLB_IMPORT, PREVIEW_GLB_RESTORE}:
                 command = [flag + "=" + arguments["file"]]
+            elif name == VERIFY_WALL_KIT_RESTORE:
+                command = [flag + "=" + arguments["file"], "--wall-restore-baseline=" + arguments["baseline"]]
+                if arguments.get("recordResult") is True:
+                    command.append("--record-wall-restore-result")
+            elif name == SAVE_WALL_RESTORE_BASELINE:
+                command = [flag + "=" + arguments["output"]]
+                if "recordedSha256" in arguments:
+                    command.append("--wall-glb-sha256=" + arguments["recordedSha256"])
             elif name in {VERIFY_GLB_RESTORE, SAVE_GLB_RESTORE_BASELINE}:
                 command = [flag + "=" + arguments["sourceModel"], "--restore-front=" + arguments["expectedFront"]]
                 for key, option in (("sourceLocalFront", "--source-local-front"), ("restoredLocalFront", "--restored-local-front")):
@@ -588,6 +670,8 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
             if not Path(directory).is_absolute():
                 raise ValueError("Choose an absolute path to an existing local output directory.")
             command.append("--output-directory=" + directory)
+        if name == RETEST_WALL_KIT:
+            command.extend("--visual-reviewed=" + path for path in arguments.get("visual_reviewed", []))
         settings = None
         if name == RECORD_GLB_IMPORT:
             settings = arguments.get("settings")
@@ -601,7 +685,7 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
             ])
         args = parser.parse_args(command)
         args.exact_studio_id = is_action or name in {
-            FOCUS_TOOL, RECORD_IMPORT_VISUAL, RECORD_GLB_IMPORT, RECORD_GLB_RESTORE_VISUAL,
+            FOCUS_TOOL, RECORD_IMPORT_VISUAL, RECORD_GLB_IMPORT, RECORD_GLB_RESTORE_VISUAL, RECORD_WALL_VISUAL,
         }
         async with studio_lock:
             # Let Studio finish the action or restore Edit Mode if the MCP client cancels.

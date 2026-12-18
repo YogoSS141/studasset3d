@@ -39,6 +39,8 @@ local function inspectModel(model, quiet)
         route, check = "path", checkPath
     elseif pathOnly then
         return {status = "INVALID", reason = "Select a walkway assembled by the grid or graded path helper."}
+    elseif wallKit.isWallKit(model) then
+        return wallKit.inspectModel(model, quiet)
     end
     local encoded, contactProof = check(model, quiet)
     local report = http:JSONDecode(encoded)

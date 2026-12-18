@@ -1,4 +1,4 @@
--- Bind the file confirmed in Studio's Importer to one newly imported rigid model.
+-- Bind the file confirmed in Studio's Importer to a newly imported rigid model.
 local run = game:GetService("RunService")
 local selection = game:GetService("Selection")
 local lifetime = 600
@@ -13,17 +13,17 @@ local function registry()
     return folder, storage
 end
 
-local function rigidMesh(model)
-    if not model:IsA("Model") or not model:IsDescendantOf(workspace) then return nil end
-    local mesh
+local function rigidMeshes(model)
+    if not model or not model:IsA("Model") or not model:IsDescendantOf(workspace) then return nil end
+    local meshes = {}
     for _, item in ipairs(model:GetDescendants()) do
         if item:IsA("Bone") then return nil end
         if item:IsA("BasePart") then
-            if mesh or not item:IsA("MeshPart") then return nil end
-            mesh = item
+            if not item:IsA("MeshPart") then return nil end
+            table.insert(meshes, item)
         end
     end
-    return mesh
+    return if #meshes > 0 then meshes else nil
 end
 
 local function contentRevision(portability)
@@ -40,6 +40,69 @@ local function contentRevision(portability)
     table.sort(rows)
     if geometry then return game:GetService("HttpService"):JSONEncode(rows) end
     return nil
+end
+
+local function modelRevision(meshes, portability)
+    if #meshes == 1 then return contentRevision(portability) end
+    local rows, ownerByPath, geometry = {}, {}, {}
+    local function bind(item, index)
+        local path = item:GetFullName()
+        if ownerByPath[path] then return false end
+        ownerByPath[path] = index
+        return true
+    end
+    for index, mesh in ipairs(meshes) do
+        if not bind(mesh, index) then return nil end
+        local appearance
+        for _, child in ipairs(mesh:GetChildren()) do
+            if child:IsA("SurfaceAppearance") then
+                if appearance or not bind(child, index) then return nil end
+                appearance = child
+            end
+        end
+    end
+    for _, entry in ipairs(portability.components) do
+        if entry.class == "MeshPart" or entry.class == "SurfaceAppearance" then
+            local index = ownerByPath[entry.path]
+            if not index or entry.location == "PLACE_OR_IN_MEMORY" then return nil end
+            if entry.component == "geometry" then
+                if not entry.uri or geometry[index] then return nil end
+                geometry[index] = true
+            end
+            table.insert(rows, string.format("%d:%s.%s=%s", index, entry.class, entry.property, entry.uri or ""))
+        end
+    end
+    for index = 1, #meshes do
+        if not geometry[index] then return nil end
+    end
+    table.sort(rows)
+    return game:GetService("HttpService"):JSONEncode(rows)
+end
+
+local function sameMeshes(current, recorded)
+    if not current or not recorded or #current ~= #recorded then return false end
+    local remaining = {}
+    for _, mesh in ipairs(current) do remaining[mesh] = true end
+    for _, mesh in ipairs(recorded) do
+        if not remaining[mesh] then return false end
+        remaining[mesh] = nil
+    end
+    return true
+end
+
+local function meshReferenceName(index)
+    return if index == 1 then "Mesh" else "Mesh" .. index
+end
+
+local function referencedMeshes(reference, current)
+    if not current or #reference:GetChildren() ~= #current then return nil end
+    local recorded = {}
+    for index = 1, #current do
+        local target = reference:FindFirstChild(meshReferenceName(index))
+        if not target or not target:IsA("ObjectValue") or not target.Value then return nil end
+        recorded[index] = target.Value
+    end
+    return if sameMeshes(current, recorded) then recorded else nil
 end
 
 local function revisionDigest(revision)
@@ -82,11 +145,16 @@ local function record(options)
     end
     local selected = selection:Get()
     local model = selected[1]
-    local mesh = #selected == 1 and rigidMesh(model)
-    if not mesh or pending.existing[model] or pending.existing[mesh] then
-        return blocked("Select the newly imported single-mesh Model in Workspace.")
+    local meshes = #selected == 1 and rigidMeshes(model)
+    if not meshes or pending.existing[model] then
+        return blocked("Select the newly imported rigid Model in Workspace.")
     end
-    local revision = contentRevision(loadAssetPackage().inspect(model, {allowHosted = true}).portability)
+    for _, mesh in ipairs(meshes) do
+        if pending.existing[mesh] then
+            return blocked("All meshes must come from the newly imported Model.")
+        end
+    end
+    local revision = modelRevision(meshes, loadAssetPackage().inspect(model, {allowHosted = true}).portability)
     if not revision then
         return blocked("Studio could not verify the imported mesh and texture references.")
     end
@@ -95,11 +163,12 @@ local function record(options)
         records = setmetatable({}, {__mode = "k"})
         _G.StudAsset3DGlbImportSources = records
     end
-    local entry = {mesh = mesh, sha256 = pending.sha256, revision = revision, recordedAt = os.time(),
+    local entry = {meshes = meshes, sha256 = pending.sha256, revision = revision, recordedAt = os.time(),
         settings = options.settings}
     records[model] = entry
     _G.StudAsset3DGlbImportPending = nil
     local report = {status = "IMPORT_FILE_RECORDED", model = model:GetFullName(), recordedAt = entry.recordedAt,
+        meshCount = #meshes,
         settings = entry.settings}
     if options.persist then
         local links = _G.StudAsset3DGlbPendingLinks or {}
@@ -123,8 +192,9 @@ local function link(options)
     if not target then return blocked("The import history link expired.") end
     local model, entry = target.model, target.entry
     local records = _G.StudAsset3DGlbImportSources
-    if not records or records[model] ~= entry or rigidMesh(model) ~= entry.mesh
-        or contentRevision(loadAssetPackage().inspect(model, {allowHosted = true}).portability) ~= entry.revision then
+    local meshes = entry.meshes or {entry.mesh}
+    if not records or records[model] ~= entry or not sameMeshes(rigidMeshes(model), meshes)
+        or modelRevision(meshes, loadAssetPackage().inspect(model, {allowHosted = true}).portability) ~= entry.revision then
         return blocked("The imported model changed before its persistent reference was saved.")
     end
     local folder, storage = registry()
@@ -136,10 +206,12 @@ local function link(options)
     local reference = Instance.new("ObjectValue")
     reference.Name = options.importId
     reference.Value = model
-    local meshReference = Instance.new("ObjectValue")
-    meshReference.Name = "Mesh"
-    meshReference.Value = entry.mesh
-    meshReference.Parent = reference
+    for index, mesh in ipairs(meshes) do
+        local meshReference = Instance.new("ObjectValue")
+        meshReference.Name = meshReferenceName(index)
+        meshReference.Value = mesh
+        meshReference.Parent = reference
+    end
     if folder then
         reference.Parent = folder
     else
@@ -185,31 +257,30 @@ local function read(model, portability)
     local reference = modelReference(model)
     if not entry and not reference then return {status = "NO_RECORD"} end
 
-    local mesh = rigidMesh(model)
-    local revision = contentRevision(portability)
+    local current = rigidMeshes(model)
     local session
     if entry then
+        local meshes = entry.meshes or {entry.mesh}
         session = {status = "STALE", recordedAt = entry.recordedAt, storage = "session"}
-        if mesh == entry.mesh and revision == entry.revision then
+        if sameMeshes(current, meshes) and modelRevision(meshes, portability) == entry.revision then
             session.status, session.sha256 = "RECORDED", entry.sha256
             session.settings = entry.settings
         end
     end
     if not reference then return session end
 
-    local meshReference = reference:FindFirstChild("Mesh")
-    local meshMatches = mesh ~= nil and meshReference ~= nil and meshReference:IsA("ObjectValue")
-        and meshReference.Value == mesh
-    return {status = "LOOKUP", historyId = reference.Name, meshMatches = meshMatches,
-        revision = revisionDigest(revision), session = session}
+    local meshes = referencedMeshes(reference, current)
+    return {status = "LOOKUP", historyId = reference.Name, meshMatches = meshes ~= nil,
+        revision = if meshes then revisionDigest(modelRevision(meshes, portability)) else nil, session = session}
 end
 
 local function previewRestore()
     if not run:IsStudio() or not run:IsEdit() then return blocked("Use Studio Edit Mode.") end
     local selected = selection:Get()
     local model = selected[1]
-    local mesh = #selected == 1 and rigidMesh(model)
-    if not mesh then return blocked("Select one single-mesh Model under Workspace.") end
+    local meshes = #selected == 1 and rigidMeshes(model)
+    if not meshes or #meshes ~= 1 then return blocked("Select one single-mesh Model under Workspace.") end
+    local mesh = meshes[1]
 
     local portability = loadAssetPackage().inspect(model, {allowHosted = true}).portability
     portability.glbImport = read(model, portability)

@@ -9,7 +9,7 @@ end
 
 local function findingsFor(report)
     if report.route ~= "asset" then
-        for _, finding in report.findings or {} do finding.status = "ISSUE" end
+        for _, finding in report.findings or {} do finding.status = finding.status or "ISSUE" end
         return report.findings or {}, report.findingCount or #(report.findings or {})
     end
 
@@ -56,7 +56,7 @@ local function takeSeatRefresh(id)
     return source
 end
 
-local function scan(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore)
+local function scan(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore, wallVisual, wallRestore)
     local scanId = options.scanId
     local previous = _G.StudAsset3DFolderScan
     local folder, seatSource
@@ -72,7 +72,7 @@ local function scan(inspectModel, options, pairedMeasurement, traversalEvidence,
         end
     end
     if options.retestPreviewId then
-        local retest = _G.StudAsset3DWalkwayRetests
+        local retest = if options.wallRetest then _G.StudAsset3DWallRetests else _G.StudAsset3DWalkwayRetests
         if not retest or retest.id ~= options.retestPreviewId or retest.folder ~= folder then
             return invalid("Select the original retest folder to refresh its release readiness.")
         end
@@ -143,7 +143,15 @@ local function scan(inspectModel, options, pairedMeasurement, traversalEvidence,
             asset.restoreCheck = if ok then evidence
                 else {status = "REVIEW", reason = "Studio could not recheck the saved GLB restoration."}
         end
-        if traversalEvidence and report.route == "graded_path" then
+        if report.route == "wall_kit" then
+            asset.wallCheck = {status = report.status, reason = report.reason,
+                modules = report.modules, seams = report.seams, doorways = report.doorways,
+                toleranceStuds = report.toleranceStuds}
+            asset.kind = "inanimate"
+            if wallVisual then asset.wallVisualSnapshot = wallVisual.read(model) end
+        end
+        if wallRestore then asset.wallRestoreSnapshot = wallRestore.read(model) end
+        if traversalEvidence and (report.route == "graded_path" or report.route == "wall_kit") then
             local ok, evidence = pcall(traversalEvidence.review, model)
             asset.traversalPath = traversalEvidence.workspacePath(model)
             asset.traversalCheck = if ok and type(evidence) == "table" and type(evidence.status) == "string" then evidence
@@ -171,7 +179,8 @@ end
 
 local function sameFinding(a, b)
     for _, key in {"status", "code", "path", "face", "detail", "module", "nextModule", "run", "section", "landing",
-        "edge", "blocker", "distance", "available", "required", "measured", "limit"} do
+        "edge", "blocker", "distance", "available", "required", "measured", "limit",
+        "gapStuds", "acrossStuds", "heightStuds"} do
         if a[key] ~= b[key] then return false end
     end
     return vector(a.position) == vector(b.position) and vector(a.normal) == vector(b.normal)
@@ -263,7 +272,7 @@ local function focus(inspectModel, options, openSeat)
     return {status = "FOCUSED", model = asset.path, finding = current, exactLocation = position ~= nil, marked = marked}
 end
 
-return function(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore, openSeat)
+return function(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore, openSeat, wallVisual, wallRestore)
     if options.assetIndex then return focus(inspectModel, options, openSeat) end
-    return scan(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore)
+    return scan(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore, wallVisual, wallRestore)
 end

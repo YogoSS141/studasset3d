@@ -1,4 +1,4 @@
-"""Store the latest local traversal result per place, walkway, and test mode."""
+"""Store the latest local traversal result per place, asset path, and test mode."""
 
 import hashlib
 import json
@@ -84,10 +84,18 @@ def valid_entry(entry, path, mode):
     if not isinstance(revision, dict) or not isinstance(evidence, dict):
         return False
     if (revision.get("path") != path or not isinstance(revision.get("modelRevision"), str)
-            or evidence.get("mode") != mode or evidence.get("status") not in ("PASS", "ISSUE", "INCOMPLETE")
+            or evidence.get("mode") != mode):
+        return False
+    if mode == "wall_visual":
+        digest = revision["modelRevision"]
+        return (len(digest) == 64 and all(char in "0123456789abcdef" for char in digest)
+                and evidence.get("status") in ("PASS", "FAIL", "PENDING")
+                and type(evidence.get("recordedAt")) is int and evidence["recordedAt"] > 0
+                and isinstance(evidence.get("reason"), str) and 0 < len(evidence["reason"]) <= 200)
+    if (evidence.get("status") not in ("PASS", "ISSUE", "INCOMPLETE")
             or not isinstance(evidence.get("testedAt"), str) or not evidence["testedAt"]):
         return False
-    if mode == "graded_walkway":
+    if mode in {"graded_walkway", "wall_kit"}:
         return "gateSnapshots" not in revision
     if mode != "gate_scenarios":
         return False
@@ -110,7 +118,7 @@ def store(studio, entry):
         return {"storage": "session", "storageReason": "Studio did not identify this place by an absolute local file path or Roblox place ID."}
     path, mode = entry["revision"]["path"], entry["evidence"]["mode"]
     if not valid_entry(entry, path, mode):
-        return {"storage": "session", "storageReason": "The traversal result could not be saved in the history format."}
+        return {"storage": "session", "storageReason": "The result could not be saved in the local history format."}
     target = destination(place, path, mode)
     temporary = None
     try:
@@ -121,7 +129,7 @@ def store(studio, entry):
             output.write("\n")
         temporary.replace(target)
     except (OSError, ValueError):
-        return {"storage": "session", "storageReason": "Could not write the local traversal history file."}
+        return {"storage": "session", "storageReason": "Could not write the local history file."}
     finally:
         if temporary is not None:
             try:
@@ -135,12 +143,12 @@ def reject_nonfinite(value):
     raise ValueError(f"Unexpected non-finite number in traversal history: {value}")
 
 
-def load(studio, path):
+def load(studio, path, *, modes=MODES):
     place = place_key(studio)
     if place is None:
         return {}
     entries = {}
-    for mode in MODES:
+    for mode in modes:
         try:
             payload = json.loads(destination(place, path, mode).read_text(encoding="utf-8"),
                                  parse_constant=reject_nonfinite)

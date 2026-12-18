@@ -47,7 +47,7 @@ Before exporting a requested GLB, or when asked for `$studasset3d check before G
 
 When asked to check a Blender asset after importing it into Roblox Studio, such as `$studasset3d check the Blender import in Studio`, use the [paired import check](references/studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp) for one rigid mesh. Confirm both selections and the intended studs per Blender unit. Report size, direction, pivot offset, and identifiable texture channels. For repeatable testing, use the [painted crate cases](references/studio-import-check.md#verify-a-painted-voxel-crate-round-trip).
 
-For `$studasset3d record the GLB import source`, use the [GLB source capture](references/studio-import-check.md#track-the-source-file-during-import). Capture the exact file before opening the Importer. After the local import, select the new single-mesh Model and record the confirmed file and import settings. For an identified place, keep the saved place reference so later sessions can read local import history.
+For `$studasset3d record the GLB import source`, use the [GLB source capture](references/studio-import-check.md#track-the-source-file-during-import). Capture the exact file before opening the Importer. After the local import, select the new rigid Model containing all imported MeshParts and record the confirmed file and import settings. For an identified place, keep the saved place reference so later sessions can read local import history.
 
 For `$studasset3d restore from GLB`, follow the [GLB recovery preview](references/studio-import-check.md#preview-restoring-a-local-glb). Select the original single-mesh Model and check the exact local file against its import history. Use the scale, pivot, and intended world front from the preview. If it reports **Settings not recorded**, confirm those three settings manually before proceeding. After approval, recheck the file and import it locally as a separate Model only while the preview passes.
 
@@ -62,6 +62,16 @@ For `$studasset3d review the GLB textures in Studio`, use the [Studio viewport r
 For `$studasset3d record the GLB import visual review`, record the observed pass, fail, or pending result for the current single-mesh Model and include the reason when it failed. Use the latest viewport review for that Model. The [release summary](references/studio-asset-inspection.md#check-release-readiness) uses the recorded result while the reviewed revision and its Blender pairing remain current.
 
 For `$studasset3d preview a GLB import orientation correction`, use the [orientation correction](references/studio-import-check.md#preview-an-import-orientation-correction) after verifying the observed local front in the paired check. Confirm the intended world direction and show the proposed turn. Apply the same preview only on request, then report the new comparison and any remaining material findings.
+
+For an original Slate Wall Kit or another layout made from its imported modules, follow the [Slate wall kit workflow](references/studio-wall-kit.md). For `$studasset3d check wall kit`, check the selected Model with `check_wall_kit` or the Studio CLI's `--check-wall-kit`. Report named seams, stud-row alignment, and doorway clearance. Preview a new layout before placing it with the assembler.
+
+For `$studasset3d verify wall kit restore`, follow the [multi-module GLB restore check](references/studio-wall-kit.md#verify-a-restore-from-glb). Compare the selected restored Model against a saved original layout and its recorded source GLB. Use an independently confirmed fingerprint in the baseline for an older restore without an import record. Report affected modules and seams. Review the visual finish and avatar traversal with their own checks when requested.
+
+For `$studasset3d test wall traversal`, [walk the selected Slate wall kit in Play Mode](references/studio-wall-kit.md#test-avatar-traversal-in-play-mode). Report the avatar rig, the results in both directions at each straight wall and doorway, and any unexpected stop with its module and position. Confirm that Studio returned to Edit Mode.
+
+For `$studasset3d review wall kit appearance`, follow the [Slate wall visual review](references/studio-wall-kit.md#record-a-visual-review). Inspect the current colors, stud coverage on all six sides, and seams in the Studio viewport. Record the observed result only for the focused revision. The release summary reuses it while the appearance and module placement match.
+
+For `$studasset3d retest changed wall kits`, use the [wall retest preview](references/studio-wall-kit.md#retest-changed-wall-kits) on the selected asset Folder. Show the runnable jobs and any seam or doorway findings before asking for approval. Run the approved jobs from the same preview and report the refreshed release status. Confirm visual review only for the current revision you inspected.
 
 For a Roblox Studio fence with connected sections, use the [modular kit and seam checks](references/studio-fence-kit.md).
 
@@ -86,6 +96,8 @@ For a general request to check the current Roblox Studio selection, such as `$st
 For a folder of Roblox Studio assets, such as `$studasset3d check this asset folder`, use the [folder check over Studio MCP](references/studio-asset-inspection.md#check-an-asset-folder). Report passed assets, measured issues, and any visual review or invalid results. When the user chooses a finding, use the latest scan to focus it in the open Studio window.
 
 For a release readiness request, such as `$studasset3d check release readiness`, use the [release readiness summary](references/studio-asset-inspection.md#check-release-readiness). Report measured defects, incomplete checks, and the visible checks still pending. Include comparisons against Blender sources already paired in the open Studio session and the geometry and appearance results from saved GLB restore baselines. Use visual confirmations only for the current asset revision when the checks were completed.
+
+For Slate wall kits, include the [current wall check and latest avatar test](references/studio-wall-kit.md#check-release-readiness). Report named seams and any doorway clearance concerns. For a restored kit, save a passing verification only when requested and include its `wallRestoreCheck` in the release summary. Report changed modules and affected seams when the saved result is stale. If avatar evidence is missing or stale, request a fresh walk before reporting the wall kit as ready. Confirm the current visual review as usual.
 
 For graded walkways, include the latest current traversal or gate test and its date in the release summary. Saved places can reuse results from local history after reopening. If a test is missing or incomplete, or the tested walkway or gate configuration has changed, report that the walkway needs retesting.
 
