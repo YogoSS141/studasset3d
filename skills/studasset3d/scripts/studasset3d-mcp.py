@@ -349,7 +349,23 @@ async def list_tools() -> list[types.Tool]:
                     "Use studded=false for an intentional smooth finish. Changes no Blender scene data.",
         inputSchema={
             "type": "object",
-            "properties": {"blender": BLENDER_INPUT, "studded": STUDDED_INPUT},
+            "properties": {
+                "blender": BLENDER_INPUT,
+                "studded": STUDDED_INPUT,
+                "paint_uv": {
+                    "type": "string", "minLength": 1, "maxLength": blender_client["PAINT_UV_NAME_MAX"],
+                    "description": "Exact UV map name for unique base-color artwork. Enables GLB preflight.",
+                },
+                "glb_budget": {
+                    "type": "object",
+                    "properties": {
+                        name: {"type": "integer", "minimum": 1, "maximum": blender_client["GLB_LIMIT_MAX"],
+                               "description": description}
+                        for name, description in blender_client["GLB_LIMITS"].items()
+                    },
+                    "additionalProperties": False,
+                },
+            },
             "additionalProperties": False,
         },
         outputSchema=REPORT_SCHEMA,
@@ -397,6 +413,8 @@ async def list_tools() -> list[types.Tool]:
         if name == FOCUS_IMPORT_VISUAL:
             properties["view"] = {"type": "string", "enum": ["front", "upper", "opposite", "underside"]}
             required = ["view"]
+                    "Pass glb_budget for pre-export measurements and the PaintUV check; {} omits budget limits. "
+                    "Pass paint_uv to check a different named paint UV map. "
         if name in {RECORD_IMPORT_VISUAL, RECORD_GLB_RESTORE_VISUAL}:
             review_tool = "focus_import_visual" if name == RECORD_IMPORT_VISUAL else "recheck_glb_restore"
             properties = {

@@ -8,13 +8,16 @@ from uuid import uuid4
 import bpy
 
 from .inspect_asset import inspect_selection
-from .mailbox import ROOT, SESSION_TTL, VERSION, read_json, safe_directory, safe_file, write_json
+from .mailbox import (
+    ROOT, SESSION_TTL, VERSION, read_json, safe_directory, safe_file,
+    validate_glb_budget, validate_paint_uv, write_json,
+)
 
 
 bl_info = {
     "name": "StudAsset3D Blender Inspector",
     "author": "StudAsset3D contributors",
-    "version": (1, 1, 0),
+    "version": (1, 3, 0),
     "blender": (4, 3, 0),
     "description": "Allow the local StudAsset3D MCP tool to inspect the current mesh selection",
     "category": "3D View",
@@ -50,17 +53,30 @@ class BlenderSession:
 
     def inspect(self, entry):
         keys = {"version", "action", "studded"}
-        if (set(entry) != keys or type(entry["version"]) is not int or entry["version"] != VERSION
+        if (not keys <= entry.keys() <= keys | {"glb_budget", "paint_uv"}
+                or type(entry["version"]) is not int or entry["version"] != VERSION
                 or entry["action"] != "inspect_selection" or type(entry["studded"]) is not bool):
             return {"status": "INVALID", "reason": "Expected a StudAsset3D inspection request."}
+        glb_budget = entry.get("glb_budget")
+        paint_uv = entry.get("paint_uv")
+        try:
+            if "paint_uv" in entry:
+                validate_paint_uv(paint_uv)
+                if "glb_budget" not in entry:
+                    glb_budget = {}
+            if glb_budget is not None or "glb_budget" in entry:
+                validate_glb_budget(glb_budget)
+        except ValueError as error:
+            return {"status": "INVALID", "reason": str(error)}
 
         manager = bpy.context.window_manager
         windows = list(manager.windows) if manager else []
+        options = {"studded": entry["studded"], "glb_budget": glb_budget, "paint_uv": paint_uv}
         if len(windows) == 1:
             with bpy.context.temp_override(window=windows[0]):
-                return inspect_selection(bpy.context, studded=entry["studded"])
+                return inspect_selection(bpy.context, **options)
         if not windows and bpy.app.background:
-            return inspect_selection(bpy.context, studded=entry["studded"])
+            return inspect_selection(bpy.context, **options)
         if not windows:
             return {"status": "INVALID", "reason": "Open a Blender window and select the intended mesh."}
         return {

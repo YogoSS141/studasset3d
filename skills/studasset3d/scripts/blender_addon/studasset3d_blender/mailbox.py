@@ -10,6 +10,24 @@ from tempfile import NamedTemporaryFile
 ROOT = Path.home() / ".studasset3d" / "blender-sessions"
 VERSION = 1
 SESSION_TTL = 10
+GLB_LIMIT_MAX = 2**31 - 1
+PAINT_UV_NAME_MAX = 128
+GLB_LIMITS = {
+    "max_triangles_per_mesh": "Maximum evaluated triangles per selected mesh",
+    "max_materials_per_mesh": "Maximum distinct face-assigned materials per selected mesh",
+    "max_texture_dimension": "Maximum width or height in pixels per source texture",
+}
+
+
+def validate_glb_budget(limits):
+    if (not isinstance(limits, dict) or set(limits) - GLB_LIMITS.keys()
+            or any(type(value) is not int or not 1 <= value <= GLB_LIMIT_MAX for value in limits.values())):
+        raise ValueError("GLB limits must use the supported names and positive whole numbers.")
+
+
+def validate_paint_uv(name):
+    if not isinstance(name, str) or not name.strip() or len(name) > PAINT_UV_NAME_MAX:
+        raise ValueError("Provide the exact name of the paint UV map.")
 
 
 def safe_stat(path):

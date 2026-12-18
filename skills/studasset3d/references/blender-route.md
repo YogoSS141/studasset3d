@@ -9,13 +9,15 @@ Use when the user selects Blender. Deliver an editable .blend and export FBX onl
 
 For a read-only report on selected Blender meshes, use the [Blender MCP inspection](blender-inspection.md). Check the measured geometry and image packing before reviewing the stud finish visually.
 
+Run the [GLB preflight](blender-inspection.md#check-before-glb-export) on the intended mesh selection before exporting a requested GLB.
+
 After importing one rigid mesh, use the [paired Blender and Studio check](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp) to measure scale, direction, and pivot and check which texture channels arrived.
 
 ## Apply custom color with UVs
 
 Use this optional step for Blender meshes when the brief calls for artwork that needs an exact spot on the surface, such as a painted emblem, lettering, or a stripe crossing a corner. A UV map is the flattened layout of the mesh faces used to place that artwork.
 
-1. Set the paintable faces and seam locations on the final geometry. Make a named color UV map (for example, `PaintUV`). Keep uniquely painted areas in their own nonoverlapping islands, leave padding for image filtering, and keep enough texture resolution for the smallest required mark. Use a checker image on the mesh to find stretching and unexpected rotation. Check the seams where artwork should join.
+1. Set the paintable faces and seam locations on the final geometry. Make a named color UV map (for example, `PaintUV`). Keep uniquely painted areas in their own nonoverlapping islands, leave padding for image filtering, and keep enough texture resolution for the smallest required mark. Use a checker image on the mesh to find stretching and unexpected rotation. Check the seams where artwork should join and run the [paint UV check](blender-inspection.md#check-paint-uvs) after assigning the direct base-color image.
 2. Use the UV layout as a guide to paint the color image. Link an Image Texture in sRGB to Principled BSDF Base Color, using a UV Map node that names the color UV. Inspect the paint on the actual mesh in Material Preview or in a render. Check position, scale, orientation, and color. Look at adjacent faces and take a close view of seams for gaps or bleed.
 3. For a studded .blend, keep the atlas projection on its stud UV map. Point the stud Image Texture and tangent-space Normal Map node at that stud UV, and keep the normal image set to Non-Color. Keep the paint in the Base Color input and the stud relief in Normal. Review the paint and studs together under angled light, then pack both images. For a smooth brief, finish with the color image alone.
 4. If a Studio mesh export is requested, prepare color and tangent-space normal textures for the UV set consumed by the target material. When the source uses separate UV maps, transfer the color and regenerate or bake the normal data for the chosen export UV and its tangent basis. Verify both textures on the exported mesh and in the intended Studio import. See [the paired import check](studio-import-check.md). Native Studio Parts use the [Studio surface pass](studio-builder.md#apply-and-check-studs).

@@ -10,6 +10,8 @@ import stat
 import bpy
 from mathutils import Vector
 
+from .paint_uv import PADDING_PIXELS, TRIANGLE_LIMIT, compare_faces
+
 
 MAX_OBJECTS = 16
 MAX_MATERIALS = 32
@@ -69,6 +71,15 @@ def image_state(image):
     if exists is False:
         return "MISSING"
     return "UNPACKED" if exists else "EXTERNAL_OR_PARTIAL"
+
+
+def image_dimensions(image, state):
+    if (image.source in {"FILE", "GENERATED"}
+            and state in {"PACKED", "PACKED_IN_LIBRARY", "UNPACKED", "GENERATED"}):
+        width, height = image.size
+        if width > 0 and height > 0:
+            return [width, height]
+    return None
 
 
 def linked_library_state(library, checked_libraries):
@@ -178,7 +189,8 @@ def inspect_map_channels(output, material_report):
     material_report["mapChannelsComplete"] = complete
 
 
-def inspect_material(material, mesh, render_target, studded, report, inspected_images, checked_libraries):
+def inspect_material(material, mesh, render_target, studded, report, inspected_images, checked_libraries,
+                     *, texture_scan=None):
     material_report = {"name": material.name, "images": [], "studNormal": "NOT_IDENTIFIED",
                        "omittedImages": 0, "mapChannels": None}
     material_library = linked_library_state(material.library, checked_libraries)
@@ -187,6 +199,8 @@ def inspect_material(material, mesh, render_target, studded, report, inspected_i
         return material_report
     tree = material.node_tree
     if len(tree.nodes) > MAX_NODES or len(tree.links) > MAX_NODES * 4:
+        if texture_scan is not None:
+            texture_scan["complete"] = False
         report("review", "MATERIAL_GRAPH_REVIEW", "Material graph exceeds the inspection limit.", material)
         return material_report
 
@@ -196,6 +210,8 @@ def inspect_material(material, mesh, render_target, studded, report, inspected_i
     requires_review = any(node.type in {"GROUP", "MIX_SHADER"} or node.mute for node in reachable)
     image_nodes = [node for node in reachable if node.type == "TEX_IMAGE"]
     referenced_images = {node.image for node in image_nodes if node.image}
+    if texture_scan is not None and (requires_review or any(node.image is None for node in image_nodes)):
+        texture_scan["complete"] = False
     if any(node.image is None for node in image_nodes):
         report("issue", "TEXTURE_NODE_EMPTY", "An image node connected to the surface has no image.", material)
 
@@ -228,12 +244,21 @@ def inspect_material(material, mesh, render_target, studded, report, inspected_i
         report_library(image_library, "TEXTURE", report, material, image)
         if state == "PACKED" and image_library not in {None, "PACKED"}:
             state = "PACKED_IN_LIBRARY"
+        dimensions = None
+        if texture_scan is not None and image in referenced_images:
+            dimensions = image_dimensions(image, state)
+            if dimensions is None:
+                texture_scan["complete"] = False
+            elif texture_scan["largest"] is None or max(dimensions) > max(texture_scan["largest"]["pixels"]):
+                texture_scan["largest"] = {"name": image_name(image), "pixels": dimensions}
         if index < MAX_IMAGE_DETAILS:
             image_detail = {
                 "name": image_name(image), "storage": state, "squareStudAtlas": square_atlas(image),
             }
             if image_library:
                 image_detail["libraryStorage"] = image_library
+            if dimensions is not None:
+                image_detail["pixels"] = dimensions
             material_report["images"].append(image_detail)
         if state == "MISSING":
             report("issue", "TEXTURE_MISSING", "The image is unpacked and its local file is missing.", material, image)
@@ -291,7 +316,125 @@ def inspect_material(material, mesh, render_target, studded, report, inspected_i
     return material_report
 
 
-def inspect_selection(context, *, studded=True):
+def check_glb_budget(limits, triangles, material_count, texture_scan, report):
+    largest = texture_scan["largest"]
+    texture_size = max(largest["pixels"]) if largest else 0 if texture_scan["complete"] else None
+    metrics = (
+        ("triangles", "max_triangles_per_mesh", triangles, triangles is not None, "Triangle count"),
+        ("materials", "max_materials_per_mesh", material_count, material_count is not None, "Material count"),
+        ("textureDimension", "max_texture_dimension", texture_size, texture_scan["complete"], "Texture dimension"),
+    )
+    checks = {}
+    for name, key, measured, complete, label in metrics:
+        limit = limits.get(key)
+        if limit is not None and measured is not None and measured > limit:
+            status = "ISSUE"
+            subject = f'{label} of "{largest["name"]}"' if name == "textureDimension" else label
+            report("issue", f"GLB_{key.removeprefix('max_').upper()}_OVER_LIMIT",
+                   f"{subject} is {measured}, above the project limit of {limit}.")
+        elif not complete:
+            status = "REVIEW"
+            report("review", f"GLB_{key.removeprefix('max_').upper()}_INCOMPLETE",
+                   f"{label} could not be fully measured.")
+        else:
+            status = "NO_LIMIT" if limit is None else "PASS"
+        checks[name] = {"measured": measured, "complete": complete, "limit": limit, "status": status}
+    checks["largestTexture"] = largest
+    return checks
+
+
+def paint_source(material, mesh, layer, render_target, inspected_images):
+    """Return the direct base-color image using this UV layer, or flag an uncertain shader."""
+    tree = material.node_tree
+    if tree is None:
+        return None, True
+    if len(tree.nodes) > MAX_NODES or len(tree.links) > MAX_NODES * 4:
+        return None, False
+    output = tree.get_output_node(render_target) or tree.get_output_node("ALL")
+    surface = direct_output(output.inputs.get("Surface")) if output else None
+    if surface is None or surface.node.type != "BSDF_PRINCIPLED":
+        return None, output is None
+    color = surface.node.inputs.get("Base Color")
+    if not input_links(color):
+        return None, True
+    texture = direct_output(color)
+    if (texture is None or texture.node.type != "TEX_IMAGE" or not texture.node.image
+            or texture.node.projection != "FLAT"):
+        return None, False
+    vector = texture.node.inputs.get("Vector")
+    uv = next((item for item in mesh.uv_layers if item.active_render), None)
+    if input_links(vector):
+        coordinate = direct_output(vector)
+        if coordinate is None:
+            return None, False
+        if coordinate.node.type == "UVMAP" and not coordinate.node.from_instancer:
+            if coordinate.node.uv_map:
+                uv = mesh.uv_layers.get(coordinate.node.uv_map)
+        elif coordinate.node.type != "TEX_COORD" or coordinate.name != "UV" or coordinate.node.from_instancer:
+            return None, False
+    if uv is None:
+        return None, False
+    if uv != layer:
+        return None, True
+    image = texture.node.image
+    if image not in inspected_images:
+        inspected_images[image] = image_state(image)
+    pixels = image_dimensions(image, inspected_images[image])
+    return ((image, pixels), True) if pixels else (None, False)
+
+
+def inspect_paint_uv(mesh, slots, used_slots, render_target, triangles, requested, inspected_images, report):
+    name = requested or "PaintUV"
+    layer = mesh.uv_layers.get(name)
+    result = {"layer": name, "paddingPixels": PADDING_PIXELS, "status": "NOT_APPLICABLE", "findings": []}
+
+    def review(message):
+        report("review", "PAINT_UV_REVIEW", message)
+        result.update(status="REVIEW", complete=False)
+        return result
+
+    if layer is None:
+        return review(f'The requested paint UV map "{name}" is missing.') if requested else result
+    if triangles is None or triangles > TRIANGLE_LIMIT:
+        return review("The mesh exceeds the automatic painted UV inspection limit.")
+    if len(used_slots) > MAX_MATERIALS:
+        return review("The mesh uses too many material slots for automatic painted UV inspection.")
+    sources = {}
+    sources_complete = True
+    for index in sorted(used_slots):
+        if index >= len(slots) or slots[index].material is None:
+            continue
+        source, known = paint_source(slots[index].material, mesh, layer, render_target, inspected_images)
+        sources_complete &= known
+        if source is not None:
+            sources[index] = source
+    if not sources:
+        return review(f'Could not verify a direct base-color image on UV map "{name}".')
+    findings, complete = compare_faces(mesh, layer, sources)
+    labels = {
+        "PAINT_UV_TILE": "A painted face leaves the main UV tile",
+        "PAINT_UV_DEGENERATE": "A painted face has a collapsed UV triangle",
+        "PAINT_UV_OVERLAP": "Painted faces overlap",
+        "PAINT_UV_PADDING": f"Separate painted islands are closer than {PADDING_PIXELS} source pixels",
+    }
+    status = "PASS"
+    if not (complete and sources_complete):
+        review("The automatic check could not cover all paint sources or face pairs.")
+        status = "REVIEW"
+    for finding in findings:
+        code = finding["code"]
+        faces = ", ".join(str(face) for face in finding["faces"])
+        severity = "review" if code == "PAINT_UV_PADDING" else "issue"
+        report(severity, code, f'{labels[code]} on "{finding["image"]}" (evaluated face indices {faces}).')
+        if severity == "issue":
+            status = "ISSUE"
+        elif status == "PASS":
+            status = "REVIEW"
+    result.update(status=status, complete=complete and sources_complete, findings=findings)
+    return result
+
+
+def inspect_selection(context, *, studded=True, glb_budget=None, paint_uv=None):
     """Inspect selected evaluated meshes without editing anything in Blender."""
     def invalid(reason):
         return {"status": "INVALID", "reason": reason, "objects": [], "findings": []}
@@ -317,6 +460,8 @@ def inspect_selection(context, *, studded=True):
     material_budget = MAX_REPORT_MATERIALS
     inspected_images = {}
     checked_libraries = {}
+    glb_statuses = set()
+    paint_statuses = set()
 
     def add_finding(severity, code, message, material=None, image=None):
         nonlocal issue_count, review_count
@@ -393,6 +538,10 @@ def inspect_selection(context, *, studded=True):
         material_limit = min(MAX_MATERIALS, material_budget)
         if len(used_slots) > material_limit:
             add_finding("review", "MATERIAL_LIMIT", f"Checked up to {material_limit} material slots on this mesh.")
+        texture_scan = None
+        if glb_budget is not None:
+            texture_scan = {"complete": triangles is not None and len(used_slots) <= material_limit,
+                            "largest": None}
         used_materials = {
             slots[index].material for index in sorted(used_slots)[:material_limit]
             if index < len(slots) and slots[index].material is not None
@@ -400,7 +549,7 @@ def inspect_selection(context, *, studded=True):
         material_budget -= len(used_materials)
         for material in sorted(used_materials, key=lambda item: item.name):
             materials.append(inspect_material(material, mesh, render_target, studded, add_finding,
-                                              inspected_images, checked_libraries))
+                                              inspected_images, checked_libraries, texture_scan=texture_scan))
         if studded and not any(item["studNormal"] == "SQUARE_ATLAS" for item in materials):
             if any(item["studNormal"] == "CUSTOM_IMAGE" for item in materials):
                 add_finding("review", "STUD_ATLAS_REVIEW", "Confirm the custom normal image produces square studs.")
@@ -418,14 +567,33 @@ def inspect_selection(context, *, studded=True):
             "uvLayers": [layer.name for layer in mesh.uv_layers],
             "materials": materials,
         })
+        if glb_budget is not None:
+            material_count = None
+            if triangles is not None:
+                material_count = len({slots[index].material for index in used_slots
+                                      if index < len(slots) and slots[index].material is not None})
+            checks = check_glb_budget(glb_budget, triangles, material_count, texture_scan, add_finding)
+            objects[-1]["glbBudget"] = checks
+            glb_statuses.update(checks[key]["status"] for key in ("triangles", "materials", "textureDimension"))
+            paint = inspect_paint_uv(mesh, slots, used_slots, render_target, triangles, paint_uv,
+                                     inspected_images, add_finding)
+            objects[-1]["paintUV"] = paint
+            paint_statuses.add(paint["status"])
     findings = (issue_findings + review_findings)[:MAX_FINDINGS]
     manual_checks = ["Confirm the intended front when no front axis is declared."]
     if studded:
         manual_checks.append("Inspect visible stud coverage and spacing in Material Preview, including the underside where required.")
-    return {
+    result = {
         "status": "ISSUE" if issue_count else "REVIEW" if review_count else "PASS",
         "units": {"system": unit_settings.system, "scaleLength": unit_settings.scale_length},
         "objects": objects, "ignoredNonMeshes": len(selection) - len(meshes),
         "findings": findings, "issueCount": issue_count, "reviewCount": review_count,
         "omittedFindings": issue_count + review_count - len(findings), "manualChecks": manual_checks,
     }
+    if glb_budget is not None:
+        glb_statuses.update(paint_statuses & {"ISSUE", "REVIEW"})
+        status = next(status for status in ("ISSUE", "REVIEW", "PASS", "NO_LIMIT") if status in glb_statuses)
+        paint_status = next(status for status in ("ISSUE", "REVIEW", "PASS", "NOT_APPLICABLE")
+                            if status in paint_statuses)
+        result["glbPreflight"] = {"status": status, "limits": glb_budget, "paintUVStatus": paint_status}
+    return result

@@ -20,7 +20,7 @@ For the three-scenario gate test, use `tool_timeout_sec = 360` in that section s
 
 | Tool | What it does |
 | --- | --- |
-| `check_blender_selection` | [Reads selected Blender meshes](blender-inspection.md) in Object Mode. Reports dimensions, origin, axes, UVs, and texture portability. |
+| `check_blender_selection` | [Reads selected Blender meshes](blender-inspection.md) in Object Mode. Reports dimensions, origin, axes, UVs, and texture portability. Optional `glb_budget` runs the [GLB preflight](blender-inspection.md#check-before-glb-export). Optional `paint_uv` enables preflight for a custom-named [paint UV map](blender-inspection.md#check-paint-uvs). |
 | `check_blender_studio_import` | [Compares one Blender mesh with its selected Studio import](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp). Requires the intended `studs_per_unit` and checks geometry and texture channels. |
 | `preview_glb_restore` | [Previews restoring a local GLB](studio-import-check.md#preview-restoring-a-local-glb) for the selected single-mesh Model. Requires the absolute `file` path. Reports source match, required data, reference measurements, and import settings. If settings are missing, supply `verifiedSettings` only after manual verification. |
 | `verify_glb_restore` | [Checks the result in Studio](studio-import-check.md#verify-the-restored-model-in-studio) for the two selected single-mesh Models. Pass the preview's `model` as `sourceModel` and `importSettings.front` as `expectedFront`, then review color and studs in the viewport. |
