@@ -1,0 +1,10 @@
+# Review the voxel blockout
+
+Run this review on new builds in Blender or Roblox Studio, after modeling the large forms and before adding small details, painted artwork, or studs.
+
+1. Find the authored front, the overall width, depth, and height, and the few shapes that make the asset recognizable. Note a ratio or landmark you can compare, such as lid width relative to crate width, a shoulder above a foot, or the size of an opening. With a supplied or generated reference, use the corresponding panels of the [reference sheet](reference-sheet.md#review-and-use-the-sheet) or the available reference views. With **Build without a reference**, use the brief and the proportions established for the build. Treat an absent reference view as unverified by the reference.
+2. Review plain forms at comparable framing. Start with straight front and side views, using an orthographic view where available, to compare height, width, depth, and landmark positions. Use a three-quarter view to check volume, negative space, and stepped transitions. Add top, rear, or underside views when they reveal an important footprint, back shape, or support that the first views hide.
+3. Use Blender Solid view for the [Blender blockout](blender-route.md) or preview smooth native Parts in the intended Edit session for the [Studio blockout](studio-builder.md#build-place-and-inspect). Compare the large forms from each chosen angle. Correct a mismatch on the grid and repeat the affected views before adding details or studs. If visual access is missing, report the measurements and list the views still pending. A measured bounding box alone cannot confirm a silhouette.
+4. Record the views reviewed and any corrections. Check the finished asset separately using the [Blender material checks](blender-route.md#apply-and-check-stud-textures) or the [Studio inspector and visual review](studio-asset-inspection.md).
+
+Workflow inspiration: Reference Modeling and Game Asset Modeling, listed in the [YoruSkills source index](https://github.com/yorusd1/yoruskills/blob/main/SOURCES.md).

@@ -31,7 +31,7 @@ if previewRepair or approvedPreview then
     return encode(repairSelected(checker, model, focus, approvedPreview))
 end
 
-local structure = inspectStructure(model, quiet)
+local structure, contactProof = inspectStructure(model, quiet)
 local options = {kind = kind}
 if not quiet then options.showMarkers = true end
 local studs = checker.inspect(model, options)
@@ -61,7 +61,7 @@ local focused = firstIssue ~= nil and studs.markers > 0 and focus(firstIssue.wor
 local status = if structure.issues + studs.issues > 0 then "ISSUE"
     elseif structure.status ~= "PASS" or studs.status ~= "PASS" then "REVIEW" else "PASS"
 
-return encode({
+local report = encode({
     model = model:GetFullName(), status = status, structure = structure,
     studs = {
         status = studs.status, reason = studs.reason, faces = studs.faces, issues = studs.issues,
@@ -69,3 +69,5 @@ return encode({
         omittedFindings = studs.issues + studs.reviews - #findings,
     },
 })
+if quiet then return report, contactProof end
+return report

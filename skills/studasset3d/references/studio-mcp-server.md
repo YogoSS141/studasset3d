@@ -22,10 +22,24 @@ For the three-scenario gate test, use `tool_timeout_sec = 360` in that section s
 | --- | --- |
 | `check_blender_selection` | [Reads selected Blender meshes](blender-inspection.md) in Object Mode. Reports dimensions, origin, axes, UVs, and texture portability. |
 | `check_blender_studio_import` | [Compares one Blender mesh with its selected Studio import](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp). Requires the intended `studs_per_unit` and checks geometry and texture channels. |
+| `preview_glb_restore` | [Previews restoring a local GLB](studio-import-check.md#preview-restoring-a-local-glb) for the selected single-mesh Model. Requires the absolute `file` path. Reports source match, required data, reference measurements, and import settings. If settings are missing, supply `verifiedSettings` only after manual verification. |
+| `verify_glb_restore` | [Checks the result in Studio](studio-import-check.md#verify-the-restored-model-in-studio) for the two selected single-mesh Models. Pass the preview's `model` as `sourceModel` and `importSettings.front` as `expectedFront`, then review color and studs in the viewport. |
+| `save_glb_restore_baseline` | [Saves the original measurements](studio-import-check.md#recheck-one-restored-model) for the selected restored Model after both selected Models pass. Uses the same inputs as `verify_glb_restore`. Adds place metadata when requested. |
+| `recheck_glb_restore` | [Compares one selected restored Model](studio-import-check.md#recheck-one-restored-model) with its saved size, pivot offset, and world front, and reports the current visual verdict. |
+| `record_glb_restore_visual_review` | [Records the viewport verdict](studio-import-check.md#record-the-restored-models-appearance) for the restored Model using the review ID from its recheck. |
+| `begin_glb_import` | [Captures the local GLB before import](studio-import-check.md#track-the-source-file-during-import). Provide its absolute path. |
+| `record_glb_import` | Binds the confirmed file to the new selected single-mesh Model. Saved places can retain the lightweight Studio references and reuse the fingerprint in local history. Requires the original `file`, `studioId`, and `importId`. Optional `settings` stores the confirmed scale, pivot option, and intended Studio world front. |
+| `focus_import_visual` | [Frames a paired import for visual texture review](studio-import-check.md#review-textures-in-the-studio-viewport). Choose `front`, `upper`, `opposite`, or `underside`. |
+| `record_import_visual_review` | Records the paired import's observed `pass`, `fail`, or `pending` verdict in the open Studio session. Requires the latest view's `studioId` and `reviewId` and a reason for failure. |
+| `preview_import_rotation` | [Previews an upright import's turn](studio-import-check.md#preview-an-import-orientation-correction) about its current pivot after the paired Blender check. |
+| `apply_import_rotation` | Applies the approved turn in one Studio Undo action and reruns the paired comparison. Requires the preview's `studioId` and `previewId`. |
+| `preview_seat_import` | Shows the flat support, drop distance, and planned pivot for one selected upright, anchored import. |
+| `apply_seat_import` | Rechecks the approved support and clearance, lowers the import, and verifies contact in one Studio Undo action. A successful placement from a numbered folder finding returns a refreshed release summary. Requires the preview's `studioId` and `previewId`. |
+| `test_seat_import` | Runs the [placement regression](studio-floor-repair.md#run-the-placement-regression) on temporary copies in Studio Edit Mode. |
 | `check_selection` | Chooses the [model, flat or graded walkway, or editable clip check](studio-asset-inspection.md#choose-the-check-from-the-studio-selection). A valid clip starts a local playtest and returns to Edit Mode. |
 | `check_asset_folder` | [Checks the models in one selected Workspace folder](studio-asset-inspection.md#check-an-asset-folder) in Edit Mode. Returns totals and numbered findings. |
-| `focus_folder_finding` | Rechecks a chosen folder finding and frames it in Studio. Requires `studioId`, `scanId`, `assetIndex`, and `findingIndex` from the current results. |
-| `check_release_readiness` | [Summarizes the selected asset folder](studio-asset-inspection.md#check-release-readiness), including paired Blender imports, current or locally saved graded walkway tests, and pending visual checks. |
+| `focus_folder_finding` | Rechecks a chosen folder finding and frames it in Studio. Set `previewSeat` for a marked mesh floor gap to open its placement preview. Requires `studioId`, `scanId`, `assetIndex`, and `findingIndex` from the current results. |
+| `check_release_readiness` | [Summarizes the selected asset folder](studio-asset-inspection.md#check-release-readiness), including paired Blender imports, saved GLB restore measurements and appearance, and graded walkway tests. |
 | `preview_walkway_retests` | [Lists stale walkway tests](studio-asset-inspection.md#retest-changed-walkways) in the selected folder and focuses the first runnable walkway in Edit Mode. |
 | `retest_walkway` | Runs one approved preview job using `studioId`, `previewId`, and `jobIndex`, then returns an updated release summary. |
 | `save_asset_baseline` | [Saves a version baseline](studio-asset-inspection.md#compare-asset-versions) of the selected Studio asset to a new local JSON. |
@@ -37,9 +51,9 @@ For the three-scenario gate test, use `tool_timeout_sec = 360` in that section s
 | `test_graded_walkway` | [Walks the selected assembled graded walkway](studio-graded-walkway.md#test-avatar-traversal-in-play-mode) without jumping. Checks a linear route, one T-junction, two linked T-junctions, or [two four-way junctions with two corridors](studio-graded-walkway.md#test-an-alternate-corridor). |
 | `test_gate_scenarios` | [Tests both gates open, the primary gate closed, and both gates closed](studio-graded-walkway.md#test-three-gate-scenarios) in one Play session on a selected two-corridor walkway with two prepared gates. |
 | `apply_path_module_replacement` | Applies the current passing module preview on request with one Studio Undo action. Requires `studioId` and `previewId`. |
-| `preview_asset_package` | Shows [the proposed .rbxm package](studio-asset-package.md#preview-and-export-from-codex), including its suggested filename, contents, and any hosted asset links. |
+| `preview_asset_package` | Shows [package portability](studio-asset-package.md#check-package-portability), including components stored as links. Use optional `backupGlb` to check a matching local file. |
 | `export_asset_package` | Writes the verified package on request. Requires `studioId`, `previewId`, and `output` as an absolute path to a new `.rbxm` file in an existing local directory. |
-| `preview_release_export` | [Previews ready .rbxm files](studio-asset-package.md#export-a-release-folder) with their destination names and lists skipped assets. |
+| `preview_release_export` | [Previews ready .rbxm files](studio-asset-package.md#export-a-release-folder) and lists skipped assets with component dependencies. Optional `backupGlbs` identifies matching local GLBs by model path. |
 | `export_release_folder` | Exports the approved folder preview to its original `outputDirectory` using `studioId` and `previewId`. |
 | `preview_release_import` | [Verifies local .rbxm packages for the selected destination folder](studio-asset-package.md#import-release-packages-from-codex) and reports conflicts without placing models. |
 | `import_release_packages` | Places the verified models from the approved preview in one Undo action. Requires its `studioId` and `previewId`. |

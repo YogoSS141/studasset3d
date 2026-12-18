@@ -35,17 +35,41 @@ local function findingsFor(report)
 end
 
 local function inspectSafely(inspectModel, model)
-    local ok, report = pcall(inspectModel, model, true)
-    if ok then return report end
+    local ok, report, contactProof = pcall(inspectModel, model, true)
+    if ok then return report, contactProof end
     return {status = "ERROR", reason = tostring(report)}
 end
 
-local function scan(inspectModel, options, pairedMeasurement, traversalEvidence)
+local function modelStillInFolder(model, folder, modelPath, folderPath)
+    local parent = model.Parent
+    while parent and parent ~= folder and parent:IsA("Folder") do parent = parent.Parent end
+    return parent == folder and folder:IsDescendantOf(workspace)
+        and folder:GetFullName() == folderPath and model:GetFullName() == modelPath
+end
+
+local function takeSeatRefresh(id)
+    local refresh = _G.StudAsset3DSeatReleaseRefresh
+    if not refresh or refresh.id ~= id or refresh.expires <= os.clock() then return nil end
+    _G.StudAsset3DSeatReleaseRefresh = nil
+    local source = refresh.source
+    if not modelStillInFolder(source.model, source.folder, source.modelPath, source.folderPath) then return nil end
+    return source
+end
+
+local function scan(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore)
     local scanId = options.scanId
-    local selection = game:GetService("Selection"):Get()
-    local folder = selection[1]
-    if #selection ~= 1 or not folder:IsA("Folder") or not folder:IsDescendantOf(workspace) then
-        return invalid("Select one asset Folder under Workspace in Edit Mode.")
+    local previous = _G.StudAsset3DFolderScan
+    local folder, seatSource
+    if options.seatRefreshId then
+        seatSource = takeSeatRefresh(options.seatRefreshId)
+        if not seatSource then return invalid("The placement's source folder changed or expired. Check the folder again.") end
+        folder = seatSource.folder
+    else
+        local selection = game:GetService("Selection"):Get()
+        folder = selection[1]
+        if #selection ~= 1 or not folder:IsA("Folder") or not folder:IsDescendantOf(workspace) then
+            return invalid("Select one asset Folder under Workspace in Edit Mode.")
+        end
     end
     if options.retestPreviewId then
         local retest = _G.StudAsset3DWalkwayRetests
@@ -73,18 +97,35 @@ local function scan(inspectModel, options, pairedMeasurement, traversalEvidence)
     table.sort(models, function(a, b) return a:GetFullName() < b:GetFullName() end)
 
     local totals = {PASS = 0, ISSUE = 0, REVIEW = 0, INVALID = 0, ERROR = 0}
-    local assets = {}
+    local assets, seatRevisions = {}, {}
     for index, model in ipairs(models) do
-        local report = inspectSafely(inspectModel, model)
+        local report, contactProof = inspectSafely(inspectModel, model)
         local findings, total = findingsFor(report)
         local shown = {}
         for findingIndex = 1, math.min(#findings, maxFindings) do
             shown[findingIndex] = findings[findingIndex]
         end
+        local revision = contactProof and contactProof.revision
+        if revision and revision.reason == "sampled_gap_above_support" then
+            for _, finding in shown do
+                if finding.code == "SUPPORT" and finding.status == "ISSUE" and finding.path == revision.mesh:GetFullName() then
+                    finding.previewSeat = true
+                    seatRevisions[index] = revision
+                end
+            end
+        end
         local asset = {
             path = model:GetFullName(), name = model.Name, status = report.status, route = report.route, reason = report.reason,
             findings = shown, omittedFindings = math.max(0, total - #shown),
         }
+        if report.structure then
+            for _, support in report.structure.support do
+                if support.method == "mesh_surface" then
+                    if not asset.meshSupport then asset.meshSupport = {} end
+                    table.insert(asset.meshSupport, support)
+                end
+            end
+        end
         if pairedMeasurement then
             local kind = model:GetAttribute("StudAsset3DKind")
             if type(kind) == "string" then asset.kind = kind end
@@ -93,8 +134,14 @@ local function scan(inspectModel, options, pairedMeasurement, traversalEvidence)
                 if finding.status == "REVIEW" then asset.reviewCodes[finding.code] = true end
             end
             asset.reviewCoverageComplete = #findings == total
-            local ok, comparison = pcall(pairedMeasurement, model)
+            local ok, comparison, pairing = pcall(pairedMeasurement, model)
             asset.importPair = if ok then comparison else {reason = "Studio could not remeasure the paired import."}
+            asset.importVisualReview = importVisualReviews.read(model, asset.importPair, pairing)
+        end
+        if readRestore and report.route == "asset" then
+            local ok, evidence = pcall(readRestore, model)
+            asset.restoreCheck = if ok then evidence
+                else {status = "REVIEW", reason = "Studio could not recheck the saved GLB restoration."}
         end
         if traversalEvidence and report.route == "graded_path" then
             local ok, evidence = pcall(traversalEvidence.review, model)
@@ -106,9 +153,13 @@ local function scan(inspectModel, options, pairedMeasurement, traversalEvidence)
         totals[report.status] += 1
     end
 
+    if seatSource and (_G.StudAsset3DFolderScan ~= previous
+        or not modelStillInFolder(seatSource.model, folder, seatSource.modelPath, seatSource.folderPath)) then
+        return invalid("The source folder changed or a newer scan completed during the refresh. Check the folder again.")
+    end
     _G.StudAsset3DFolderScan = {
         id = scanId, folder = folder, path = folder:GetFullName(),
-        expires = os.clock() + 600, models = models, assets = assets,
+        expires = os.clock() + 600, models = models, assets = assets, seatRevisions = seatRevisions,
     }
     local status = if totals.ISSUE > 0 then "ISSUE" elseif totals.PASS == #assets then "PASS" else "REVIEW"
     return {status = status, scanId = scanId, folder = folder:GetFullName(), totals = totals, ignored = ignored, assets = assets}
@@ -126,20 +177,38 @@ local function sameFinding(a, b)
     return vector(a.position) == vector(b.position) and vector(a.normal) == vector(b.normal)
 end
 
-local function focus(inspectModel, options)
+local function isCurrentScan(scan, scanId)
+    return scan and _G.StudAsset3DFolderScan == scan and scan.id == scanId and scan.expires > os.clock()
+end
+
+local function focus(inspectModel, options, openSeat)
     local previous = _G.StudAsset3DFolderScan
-    if not previous or previous.id ~= options.scanId or previous.expires <= os.clock() then
+    if not isCurrentScan(previous, options.scanId) then
         return invalid("The folder results expired or were replaced. Check the folder again.")
     end
     local asset = previous.assets[options.assetIndex]
     local chosen = asset and asset.findings[options.findingIndex]
     if not chosen then return invalid("Choose an asset and finding from the returned folder results.") end
     local model, folder = previous.models[options.assetIndex], previous.folder
-    local parent = model.Parent
-    while parent and parent ~= folder and parent:IsA("Folder") do parent = parent.Parent end
-    if parent ~= folder or not folder:IsDescendantOf(workspace)
-        or folder:GetFullName() ~= previous.path or model:GetFullName() ~= asset.path then
+    if not modelStillInFolder(model, folder, asset.path, previous.path) then
         return invalid("The model or folder moved. Check the folder again.")
+    end
+    if options.previewSeat then
+        local revision = previous.seatRevisions and previous.seatRevisions[options.assetIndex]
+        if not chosen.previewSeat or not revision then
+            return invalid("Choose a numbered mesh floor-gap finding marked for a placement preview.")
+        end
+        local report = openSeat({
+            model = model,
+            revision = revision,
+            releaseSource = {model = model, folder = folder, modelPath = asset.path, folderPath = previous.path},
+            isCurrent = function()
+                return isCurrentScan(previous, options.scanId)
+                    and modelStillInFolder(model, folder, asset.path, previous.path)
+            end,
+        })
+        report.scanId, report.assetIndex, report.findingIndex = options.scanId, options.assetIndex, options.findingIndex
+        return report
     end
 
     local report = inspectSafely(inspectModel, model)
@@ -194,7 +263,7 @@ local function focus(inspectModel, options)
     return {status = "FOCUSED", model = asset.path, finding = current, exactLocation = position ~= nil, marked = marked}
 end
 
-return function(inspectModel, options, pairedMeasurement, traversalEvidence)
-    if options.assetIndex then return focus(inspectModel, options) end
-    return scan(inspectModel, options, pairedMeasurement, traversalEvidence)
+return function(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore, openSeat)
+    if options.assetIndex then return focus(inspectModel, options, openSeat) end
+    return scan(inspectModel, options, pairedMeasurement, traversalEvidence, importVisualReviews, readRestore)
 end

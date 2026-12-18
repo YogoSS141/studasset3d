@@ -56,20 +56,20 @@ local propertiesByClass = {
 	SurfaceAppearance = {"AlphaMode", "Color"},
 }
 local contentByClass = {
-	MeshPart = {{"MeshContent", "MeshId"}, {"TextureContent", "TextureID"}},
-	SpecialMesh = {{false, "MeshId"}, {false, "TextureId"}},
-	Decal = {{"TextureContent", "Texture"}},
-	Texture = {{"TextureContent", "Texture"}},
+	MeshPart = {{"MeshContent", "MeshId", "geometry"}, {"TextureContent", "TextureID", "color"}},
+	SpecialMesh = {{false, "MeshId", "geometry"}, {false, "TextureId", "color"}},
+	Decal = {{"TextureContent", "Texture", "decal"}},
+	Texture = {{"TextureContent", "Texture", "overlay"}},
 	SurfaceAppearance = {
-		{"ColorMapContent", "ColorMap"}, {"NormalMapContent", "NormalMap"},
-		{"RoughnessMapContent", "RoughnessMap"}, {"MetalnessMapContent", "MetalnessMap"},
-		{"EmissiveMaskContent", "EmissiveMask"},
+		{"ColorMapContent", "ColorMap", "color"}, {"NormalMapContent", "NormalMap", "normal"},
+		{"RoughnessMapContent", "RoughnessMap", "roughness"}, {"MetalnessMapContent", "MetalnessMap", "metallic"},
+		{"EmissiveMaskContent", "EmissiveMask", "emissive"},
 	},
-	Animation = {{false, "AnimationId"}},
+	Animation = {{false, "AnimationId", "animation"}},
 }
 
 local function newReport()
-	return {ok = true, issues = {}, hosted = {}, counts = {
+	return {ok = true, issues = {}, hosted = {}, portability = {status = "UNVERIFIED", nativeGeometryParts = 0, components = {}}, counts = {
 		instances = 0, parts = 0, attachments = 0, joints = 0, clips = 0, keyframes = 0,
 	}}
 end
@@ -142,6 +142,14 @@ local function normalized(value)
 	error("unsupported serialized value type " .. kind)
 end
 
+local function digestRows(rows)
+	local encoded = HttpService:JSONEncode(rows)
+	local digest = EncodingService:ComputeStringHash(encoded, Enum.HashAlgorithm.Sha256)
+	return (string.gsub(digest, ".", function(byte)
+		return string.format("%02x", string.byte(byte))
+	end))
+end
+
 local function siblingKey(child)
 	return child.ClassName .. ":" .. #child.Name .. ":" .. child.Name
 end
@@ -189,7 +197,7 @@ local function uriFor(item, descriptor, report, path)
 				return content.Uri
 			elseif content.SourceType ~= Enum.ContentSourceType.None then
 				issue(report, path, modern .. " has place-scoped or in-memory content.")
-				return ""
+				return "", "PLACE_OR_IN_MEMORY"
 			end
 		end
 	end
@@ -197,6 +205,18 @@ local function uriFor(item, descriptor, report, path)
 		return item[legacy]
 	end)
 	return if readable then uri else ""
+end
+
+local function contentLocation(uri)
+	if uri == "" then return "UNASSIGNED" end
+	if string.match(uri, "^rbxasset://") then return "STUDIO_RESOURCE" end
+	local lower = string.lower(uri)
+	if string.match(lower, "^rbxgameasset://") then return "EXPERIENCE_LINK" end
+	if string.match(lower, "^rbxassetid://") or string.match(lower, "^https?://[%w.%-]*%.roblox%.com[/:]")
+		or string.match(lower, "^https?://roblox%.com[/:]") then
+		return "ROBLOX_LINK"
+	end
+	return "EXTERNAL_URI"
 end
 
 local function addReference(row, item, name, paths, report, path, required)
@@ -240,6 +260,7 @@ local function record(item, paths, rootPivot, report, allowHosted, storedIds)
 
 	if item:IsA("BasePart") then
 		report.counts.parts += 1
+		if not item:IsA("MeshPart") then report.portability.nativeGeometryParts += 1 end
 		for _, name in ipairs(basePartProperties) do
 			table.insert(row, {name, normalized(item[name])})
 		end
@@ -278,9 +299,18 @@ local function record(item, paths, rootPivot, report, allowHosted, storedIds)
 	end
 
 	for _, descriptor in ipairs(contentByClass[item.ClassName] or {}) do
-		local uri = uriFor(item, descriptor, report, path)
+		local uri, location = uriFor(item, descriptor, report, path)
 		local name = descriptor[1] or descriptor[2]
+		local role = descriptor[3]
 		table.insert(row, {name, uri})
+		location = location or contentLocation(uri)
+		if location ~= "UNASSIGNED" or (item:IsA("MeshPart") and role == "geometry")
+			or (item:IsA("SurfaceAppearance") and (role == "color" or role == "normal")) then
+			table.insert(report.portability.components, {
+				path = path, class = item.ClassName, property = name, component = role, location = location,
+				uri = if uri ~= "" then uri else nil,
+			})
+		end
 		if uri ~= "" and not string.match(uri, "^rbxasset://") then
 			table.insert(report.hosted, {path = path, property = name, uri = uri})
 			if not allowHosted then
@@ -289,6 +319,17 @@ local function record(item, paths, rootPivot, report, allowHosted, storedIds)
 		end
 	end
 	return row
+end
+
+local function summarizePortability(report)
+	local hasLocalContent, missingMesh = false, false
+	for _, entry in ipairs(report.portability.components) do
+		hasLocalContent = hasLocalContent or entry.location == "PLACE_OR_IN_MEMORY"
+		missingMesh = missingMesh or (entry.class == "MeshPart" and entry.component == "geometry" and entry.location == "UNASSIGNED")
+	end
+	report.portability.status = if hasLocalContent then "PLACE_CONTENT_UNSUPPORTED"
+		elseif #report.hosted > 0 then "LINKS_REQUIRED"
+		elseif missingMesh or not report.ok then "UNVERIFIED" else "NO_EXTERNAL_LINKS"
 end
 
 local function fingerprint(model, allowHosted, storedIds)
@@ -315,18 +356,43 @@ local function fingerprint(model, allowHosted, storedIds)
 	if report.counts.parts == 0 then
 		issue(report, model:GetFullName(), "the model needs at least one supported part.")
 	end
+	summarizePortability(report)
 	if report.ok then
-		local encoded = HttpService:JSONEncode(rows)
-		local digest = EncodingService:ComputeStringHash(encoded, Enum.HashAlgorithm.Sha256)
-		report.digest = (string.gsub(digest, ".", function(byte)
-			return string.format("%02x", string.byte(byte))
-		end))
+		report.digest = digestRows(rows)
 	end
 	return report
 end
 
 function Package.inspect(model, options)
 	return fingerprint(model, options ~= nil and options.allowHosted == true, false)
+end
+
+-- A viewport verdict follows rendered properties and content references, independent of placement and metadata.
+function Package.visualRevision(mesh)
+	if mesh.MaterialVariant ~= "" then
+		return nil, "Studio cannot verify the custom material variant for this visual review."
+	end
+
+	local rows, report = {}, newReport()
+	local function addVisual(item, properties)
+		local row = {item.ClassName}
+		for _, property in ipairs(properties) do
+			table.insert(row, normalized(item[property]))
+		end
+		for _, descriptor in ipairs(contentByClass[item.ClassName]) do
+			local uri = uriFor(item, descriptor, report, item.ClassName)
+			table.insert(row, uri)
+		end
+		table.insert(rows, row)
+	end
+	addVisual(mesh, {"Color", "Material", "Transparency", "Reflectance", "DoubleSided"})
+	for _, item in ipairs(mesh:GetChildren()) do
+		if item:IsA("SurfaceAppearance") or item:IsA("Decal") then
+			addVisual(item, propertiesByClass[item.ClassName])
+		end
+	end
+	if not report.ok then return nil, report.issues[1] end
+	return digestRows(rows)
 end
 
 function Package.prepare(model, options)

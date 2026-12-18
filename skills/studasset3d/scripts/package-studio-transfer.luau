@@ -13,7 +13,8 @@ end
 local function result(model, status, report, reason)
     return {
         status = status, model = model:GetFullName(), name = model.Name, counts = report and report.counts,
-        issues = report and report.issues, hosted = report and report.hosted, reason = reason,
+        issues = report and report.issues, hosted = report and report.hosted,
+        portability = report and report.portability, reason = reason,
     }
 end
 

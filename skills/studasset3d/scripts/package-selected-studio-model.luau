@@ -21,6 +21,7 @@ local packageModule = loadAssetPackage()
 if not approvedPreview then
     state.preview = nil
     local report = packageModule.inspect(model, {allowHosted = allowHosted})
+    report.portability.glbImport = loadGlbImport().read(model, report.portability)
     if not report.ok then
         return encode(transfer.result(model, "BLOCKED", report, "Review the package findings before exporting."))
     end

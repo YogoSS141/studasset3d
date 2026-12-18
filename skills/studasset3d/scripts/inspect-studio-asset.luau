@@ -2,6 +2,7 @@
 local model, quiet = ...
 local prefix = "STUDASSET3D_INSPECT "
 local floorTolerance = 0.05
+local meshPlaneTolerance = 0.005
 local supportLimit = 12
 local report = {
     status = "PASS",
@@ -129,30 +130,145 @@ query.FilterDescendantsInstances = {model}
 query.RespectCanCollide = true
 query.IgnoreWater = true
 
-local function inspectSupport(entry)
-    local part = entry.part
-    query.CollisionGroup = part.CollisionGroup
-    local isLevel = math.abs(part.CFrame.UpVector.Y) >= 0.99999
-    local isBox = isLevel and part.ClassName == "Part" and part.Shape == Enum.PartType.Block
-    local samples = {Vector3.new(part.Position.X, entry.bottom, part.Position.Z)}
-    if isLevel then
-        -- Interior corners avoid exact-edge hits. The part may be rotated around world Y.
-        local faceY = -math.sign(part.CFrame.UpVector.Y) * part.Size.Y / 2
-        if isBox then
-            samples[1] = part.CFrame:PointToWorldSpace(Vector3.new(0, faceY, 0))
+local meshSupport
+
+local function meshBoundsSamples(mesh, frame, meshSize, scale, bottom, localSamples)
+    local points = {}
+    local checkedFaces = {}
+    for _, sample in localSamples do
+        -- Start below the render mesh and cast inward, independently of its collision hull.
+        local origin = Vector3.new(sample.X / scale.X, -meshSize.Y, sample.Z / scale.Z)
+        local face, position = mesh:RaycastLocal(origin, Vector3.yAxis * (meshSize.Y * 2))
+        if not face or not position then
+            return nil
         end
-        local x, z = part.Size.X * 0.45, part.Size.Z * 0.45
-        for _, offset in {Vector3.new(-x, faceY, -z), Vector3.new(-x, faceY, z), Vector3.new(x, faceY, -z), Vector3.new(x, faceY, z)} do
-            local point = part.CFrame:PointToWorldSpace(offset)
-            table.insert(samples, if isBox then point else Vector3.new(point.X, entry.bottom, point.Z))
+        local point = frame:PointToWorldSpace(position * scale)
+        if math.abs(point.Y - bottom) > meshPlaneTolerance then
+            return nil
         end
+        if not checkedFaces[face] then
+            for _, vertex in mesh:GetFaceVertices(face) do
+                local corner = frame:PointToWorldSpace(mesh:GetPosition(vertex) * scale)
+                if math.abs(corner.Y - bottom) > meshPlaneTolerance then
+                    return nil
+                end
+            end
+            checkedFaces[face] = true
+        end
+        table.insert(points, point)
+    end
+    return points
+end
+
+local footprintDirections = {
+    Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis,
+    Vector3.new(1, 0, 1), Vector3.new(1, 0, -1), Vector3.new(-1, 0, 1), Vector3.new(-1, 0, -1),
+}
+
+local function meshFootprintSamples(mesh, frame, scale, bottom)
+    local nearBase = {}
+    for _, id in mesh:GetVertices() do
+        local vertex = frame:PointToWorldSpace(mesh:GetPosition(id) * scale)
+        if math.abs(vertex.Y - bottom) <= meshPlaneTolerance then nearBase[id] = vertex end
     end
 
+    local footprint, outermost = {}, {}
+    local largestArea, innerPoint = 0, nil
+    for _, face in mesh:GetFaces() do
+        local vertices = mesh:GetFaceVertices(face)
+        local a, b, c = nearBase[vertices[1]], nearBase[vertices[2]], nearBase[vertices[3]]
+        if not (a and b and c) then continue end
+        local twiceArea = math.abs((b - a):Cross(c - a).Y)
+        if twiceArea <= 0 then continue end
+
+        local center = (a + b + c) / 3
+        if twiceArea > largestArea then largestArea, innerPoint = twiceArea, center end
+        for _, id in vertices do
+            local vertex = nearBase[id]
+            if footprint[id] then continue end
+            footprint[id] = vertex
+            for index, direction in footprintDirections do
+                -- Subtract the mesh center so the score is independent of scene placement.
+                local score = (vertex - frame.Position):Dot(direction)
+                if not outermost[index] or score > outermost[index].score then
+                    -- Keep the ray inside a real triangle even when the vertex is on its edge.
+                    outermost[index] = {score = score, point = vertex:Lerp(center, 0.05)}
+                end
+            end
+        end
+    end
+    if not innerPoint then return nil end
+    local samples = {innerPoint}
+    for _, extreme in outermost do
+        if not table.find(samples, extreme.point) then table.insert(samples, extreme.point) end
+    end
+    return samples, footprint
+end
+
+local function supportCoversFootprint(support, footprint, displacement, tolerance, requireContact)
+    local frame, half = support.CFrame, support.Size / 2
+    for _, vertex in footprint do
+        local point = frame:PointToObjectSpace(vertex + displacement)
+        if math.abs(point.X) > half.X + tolerance or math.abs(point.Z) > half.Z + tolerance
+            or (requireContact and math.abs(point.Y - half.Y) > tolerance) then
+            return false
+        end
+    end
+    return true
+end
+
+local function meshBaseSamples(part, bottom, localSamples)
+    if counts.parts ~= 1 or counts.bones > 0 or counts.joints > 0 or not part.Anchored
+        or part.CFrame.UpVector.Y < 0.99999 or part.HasSkinnedMesh
+        or part:FindFirstChildWhichIsA("BaseWrap", true) or part:FindFirstChildWhichIsA("WrapDeformer", true) then
+        return nil, "mesh_base_requires_single_upright_anchored_rigid_mesh"
+    end
+
+    local frame, size, meshSize, content = part.CFrame, part.Size, part.MeshSize, part.MeshContent
+    local service = game:GetService("AssetService")
+    local opened, mesh = pcall(service.CreateEditableMeshAsync, service, content)
+    if not opened or not mesh then
+        return nil, "mesh_geometry_unavailable"
+    end
+
+    local read, samples, reason, footprint = pcall(function()
+        -- Opening the mesh can yield. Reject a changed asset before using the snapshot.
+        if not part:IsDescendantOf(model) or not model:IsDescendantOf(workspace)
+            or not runService:IsEdit() or not part.Anchored or part.Transparency >= 1
+            or part.CFrame ~= frame or part.Size ~= size or part.MeshSize ~= meshSize or part.MeshContent ~= content then
+            return nil, "mesh_changed_during_check"
+        end
+        if math.min(meshSize.X, meshSize.Y, meshSize.Z) <= 0 then
+            return nil, "mesh_geometry_unavailable"
+        end
+        local scale = size / meshSize
+        if (mesh:GetCenter() * scale).Magnitude > meshPlaneTolerance
+            or ((mesh:GetSize() - meshSize) * scale).Magnitude > meshPlaneTolerance then
+            return nil, "mesh_bounds_do_not_match_geometry"
+        end
+
+        local points = meshBoundsSamples(mesh, frame, meshSize, scale, bottom, localSamples)
+        if points then return points end
+        local footprintPoints, footprint = meshFootprintSamples(mesh, frame, scale, bottom)
+        if not footprintPoints then return nil, "mesh_base_is_not_flat_at_samples" end
+        return footprintPoints, nil, footprint
+    end)
+    mesh:Destroy()
+    if not read then
+        return nil, "mesh_geometry_unavailable"
+    end
+    return samples, reason, footprint
+end
+
+local function probeSupport(part, samples, displacement)
+    query.CollisionGroup = part.CollisionGroup
     local low, high = math.huge, -math.huge
     local hits, flat = 0, true
     local insideAtAllHits = true
     local supports, seen = {}, {}
-    for _, sample in samples do
+    local firstSupport
+    for _, point in samples do
+        local sample = point + displacement
         -- Look up to 2 studs above and 12 below to catch nearby spacing and shallow overlap.
         local hit = workspace:Raycast(sample + Vector3.yAxis * 2, -Vector3.yAxis * 14, query)
         if hit then
@@ -172,19 +288,52 @@ local function inspectSupport(entry)
             end
             if not seen[surface] then
                 seen[surface] = true
+                firstSupport = firstSupport or surface
                 table.insert(supports, surface:GetFullName())
             end
         end
     end
+    return hits, flat, low, high, insideAtAllHits, supports, firstSupport
+end
 
-    local status, reason = "REVIEW", "no_support_in_range"
+local function inspectSupport(entry)
+    local part = entry.part
+    local isLevel = math.abs(part.CFrame.UpVector.Y) >= 0.99999
+    local isBox = isLevel and part.ClassName == "Part" and part.Shape == Enum.PartType.Block
+    local isMesh = part:IsA("MeshPart")
+    local geometryReason, footprint
+    local samples = {Vector3.new(part.Position.X, entry.bottom, part.Position.Z)}
+    if isLevel or isMesh then
+        -- Interior corners avoid exact-edge hits. The part may be rotated around world Y.
+        local faceY = -math.sign(part.CFrame.UpVector.Y) * part.Size.Y / 2
+        local x, z = part.Size.X * 0.45, part.Size.Z * 0.45
+        local offsets = {
+            Vector3.new(0, faceY, 0),
+            Vector3.new(-x, faceY, -z), Vector3.new(-x, faceY, z),
+            Vector3.new(x, faceY, -z), Vector3.new(x, faceY, z),
+        }
+        if isMesh then
+            samples, geometryReason, footprint = meshBaseSamples(part, entry.bottom, offsets)
+            samples = samples or {}
+        else
+            for index, offset in offsets do
+                local point = part.CFrame:PointToWorldSpace(offset)
+                samples[index] = if isBox then point else Vector3.new(point.X, entry.bottom, point.Z)
+            end
+        end
+    end
+
+    local hits, flat, low, high, insideAtAllHits, supports, firstSupport = probeSupport(part, samples, Vector3.zero)
+    local status, reason = "REVIEW", geometryReason or "no_support_in_range"
     if hits > 0 then
-        if not isBox then
+        if not (isBox or isMesh) then
             reason = "bounding_box_only"
         elseif not part.Anchored then
             reason = "base_not_anchored"
         elseif hits < #samples or not flat or #supports > 1 or high - low > floorTolerance then
             reason = "uneven_partial_or_complex_support"
+        elseif footprint and not supportCoversFootprint(firstSupport, footprint, Vector3.zero, meshPlaneTolerance) then
+            reason = "partial_mesh_footprint_support"
         elseif low > floorTolerance then
             status, reason = "ISSUE", "sampled_gap_above_support"
         elseif high < -floorTolerance then
@@ -201,14 +350,38 @@ local function inspectSupport(entry)
     end
 
     local record = {part = part:GetFullName(), status = status, reason = reason, supports = supports, hits = hits, samples = #samples}
+    if isMesh then record.method = "mesh_surface" end
+    if footprint then record.samplePattern = "mesh_footprint" end
     local gaps = "gap=unavailable"
     if hits > 0 then
         record.minGap, record.maxGap = low, high
         gaps = string.format("minGap=%.3f maxGap=%.3f", low, high)
     end
+    if isMesh and (reason == "sampled_gap_above_support" or reason == "contact_at_sampled_points") then
+        meshSupport = {
+            part = part, support = firstSupport, points = samples,
+            revision = {
+                mesh = part, frame = part.CFrame, size = part.Size, content = part.MeshContent, meshSize = part.MeshSize,
+                pivot = model:GetPivot(), collisionGroup = part.CollisionGroup,
+                support = firstSupport, supportPath = firstSupport:GetFullName(), supportFrame = firstSupport.CFrame,
+                supportSize = firstSupport.Size, supportGroup = firstSupport.CollisionGroup,
+                reason = reason, samples = #samples, samplePattern = record.samplePattern or "bounding_face",
+            },
+            contactAfter = function(displacement, tolerance)
+                local movedHits, movedFlat, movedLow, movedHigh, _, movedSupports, movedSupport =
+                    probeSupport(part, samples, displacement)
+                if movedHits == #samples and movedFlat and #movedSupports == 1 and movedSupport == firstSupport
+                    and movedLow >= -tolerance and movedHigh <= tolerance
+                    and (not footprint or supportCoversFootprint(movedSupport, footprint, displacement, tolerance, true)) then
+                    return movedLow, movedHigh
+                end
+            end,
+        }
+    end
     table.insert(report.support, record)
-    log("SUPPORT", status, string.format("part=%q collisionGroup=%q hits=%d/%d %s supports=%q reason=%s",
-        record.part, part.CollisionGroup, hits, #samples, gaps, table.concat(supports, ", "), reason), part)
+    log("SUPPORT", status, string.format("part=%q collisionGroup=%q hits=%d/%d %s supports=%q reason=%s%s",
+        record.part, part.CollisionGroup, hits, #samples, gaps, table.concat(supports, ", "), reason,
+        if isMesh then " method=mesh_surface" else ""), part)
 end
 
 if counts.visible == 0 then
@@ -235,4 +408,4 @@ else
 end
 
 print(prefix .. "MANUAL Verify visible studs, mesh fit, animation, and collision behavior separately.")
-return finish(if report.issues > 0 then "ISSUE" elseif report.reviews > 0 then "REVIEW" else "PASS")
+return finish(if report.issues > 0 then "ISSUE" elseif report.reviews > 0 then "REVIEW" else "PASS"), meshSupport

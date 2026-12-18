@@ -1,4 +1,4 @@
-"""Summarize Studio checks, paired Blender measurements, and avatar traversal evidence."""
+"""Summarize Studio checks, Blender imports, GLB restorations, and avatar traversal evidence."""
 
 from collections import Counter
 from pathlib import Path
@@ -22,7 +22,7 @@ def visual_checks(asset):
         checks = ["Inspect the visible stud pattern on all six sides in Studio, including the underside."]
     else:
         checks = ["Confirm the intended stud coverage and inspect those surfaces in Studio."]
-    if "importCheck" in asset:
+    if "importCheck" in asset or "restoreCheck" in asset:
         checks.append("Inspect visible materials, colors, and UV placement on the imported mesh in Studio.")
     return checks
 
@@ -40,7 +40,8 @@ def summarize(scan, *, visual_reviewed=()):
             "unresolvedPaths": unresolved,
         }
 
-    compare = runpy.run_path(str(Path(__file__).with_name("compare-import-measurements.py")))["compare"]
+    comparisons = runpy.run_path(str(Path(__file__).with_name("compare-import-measurements.py")))
+    compare, compare_restore = comparisons["compare"], comparisons["compare_glb_restore"]
     totals = dict.fromkeys(STATUS_ORDER, 0)
     for asset in scan["assets"]:
         pair = asset.pop("importPair", None)
@@ -64,11 +65,14 @@ def summarize(scan, *, visual_reviewed=()):
 
         review_codes = set(asset.pop("reviewCodes", {}))
         coverage_complete = asset.pop("reviewCoverageComplete", False)
+        blocking_review_codes = sorted(review_codes - VISUAL_STUDIO_FINDINGS)
         studio_needs_review = asset["status"] in {"INVALID", "ERROR"} or (
             asset["status"] == "REVIEW" and (
-                not coverage_complete or not review_codes or bool(review_codes - VISUAL_STUDIO_FINDINGS)
+                not coverage_complete or not review_codes or bool(blocking_review_codes)
             )
         )
+        if studio_needs_review and blocking_review_codes:
+            asset["blockingReviewCodes"] = blocking_review_codes
         traversal_status = None
         if asset.get("route") == "graded_path":
             traversal = asset.setdefault("traversalCheck", {
@@ -76,11 +80,27 @@ def summarize(scan, *, visual_reviewed=()):
             })
             traversal_status = traversal["status"]
 
+        restore = asset.get("restoreCheck")
+        restore_status = None
+        visual_statuses = []
+        if import_visual := asset.get("importVisualReview"):
+            visual_statuses.append(import_visual["status"])
+        if restore:
+            comparison = compare_restore(restore, expected_front=restore.get("expectedFront"))
+            if "visualReview" in restore:
+                comparison["visualReview"] = restore["visualReview"]
+            asset["restoreCheck"] = comparison
+            restore_status = comparison["status"]
+            visual_statuses.append(restore.get("visualReview", {}).get("status", "PENDING"))
+
         asset["visualChecks"] = visual_checks(asset)
-        asset["visualReviewed"] = asset["path"] in confirmed
-        if "ISSUE" in (asset["status"], import_status, traversal_status):
+        asset["visualReviewed"] = (
+            all(status == "PASS" for status in visual_statuses) if visual_statuses else asset["path"] in confirmed
+        )
+        if "ISSUE" in (asset["status"], import_status, traversal_status, restore_status) or "FAIL" in visual_statuses:
             readiness = "NEEDS_FIX"
-        elif studio_needs_review or import_needs_review or traversal_status not in {None, "PASS"}:
+        elif (studio_needs_review or import_needs_review or traversal_status not in {None, "PASS"}
+              or restore_status not in {None, "PASS"}):
             readiness = "NEEDS_REVIEW"
         elif not asset["visualReviewed"]:
             readiness = "NEEDS_VISUAL_REVIEW"

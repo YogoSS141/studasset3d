@@ -136,6 +136,65 @@ def compare_components(expected, measured, findings, *, kind):
             "units": "studs", "axes": records}
 
 
+def restore_dimensions(obj):
+    axes = signed_axes(local_axis(obj.get("frontAxis")), local_axis(obj.get("upAxis")))
+    size, pivot = vector(obj.get("size")), vector(obj.get("pivotLocal"))
+    if axes is None or size is None or pivot is None:
+        return None
+    return {
+        "size": [abs(dot(size, axis)) for axis in axes],
+        "pivot": [dot(pivot, axis) for axis in axes],
+    }
+
+
+def compare_glb_restore(report, *, expected_front):
+    if report["status"] != "MEASURED":
+        return report
+    source, restored = report["source"], report["restored"]
+    source_dimensions = restore_dimensions(source)
+    restored_dimensions = restore_dimensions(restored)
+    findings = []
+    if source_dimensions is None or restored_dimensions is None:
+        geometry = {"size": {"status": "REVIEW"}, "pivot": {"status": "REVIEW"}}
+        findings.append({
+            "severity": "review", "code": "GEOMETRY_AXES_UNVERIFIED",
+            "message": "Verify the local front of both meshes to compare their size and pivot on matching axes.",
+        })
+    else:
+        geometry = {
+            kind: compare_components(source_dimensions[kind], restored_dimensions[kind], findings, kind=kind)
+            for kind in ("size", "pivot")
+        }
+
+    expected = local_axis(expected_front)
+    actual = direction(restored.get("frontWorld"))
+    if expected is None or actual is None:
+        front = {"status": "REVIEW", "expectedAxis": expected_front}
+        findings.append({
+            "severity": "review", "code": "FRONT_UNVERIFIED",
+            "message": "Confirm the intended world front from the restore preview and the restored mesh's local front.",
+        })
+    else:
+        angle = math.degrees(math.acos(max(-1.0, min(1.0, dot(expected, actual)))))
+        record = comparison_record(0, angle, ANGLE_TOLERANCE)
+        front = {
+            "status": record["status"], "expectedAxis": expected_front, "measuredWorld": actual,
+            "angleDegrees": record["measured"], "toleranceDegrees": ANGLE_TOLERANCE,
+        }
+        if record["status"] == "ISSUE":
+            findings.append({
+                "severity": "issue", "code": "FRONT_MISMATCH",
+                "message": "The restored mesh faces a different direction from the restore preview.",
+                "angleDegrees": record["measured"], "toleranceDegrees": ANGLE_TOLERANCE,
+            })
+
+    status = "ISSUE" if any(item["severity"] == "issue" for item in findings) else "REVIEW" if findings else "PASS"
+    return {
+        "status": status, "source": source, "restored": restored, **geometry, "front": front, "findings": findings,
+        "visualReview": {"status": "REVIEW", "message": "Check the paint and visible studs in the Studio viewport."},
+    }
+
+
 def compare_geometry(source, target, scale, findings):
     axes = source.get("worldAxes")
     source_up = direction(axes.get("Z")) if isinstance(axes, dict) else None
@@ -223,7 +282,11 @@ def compare_material(source, target, findings):
         report["status"] = "ISSUE"
         findings.append({
             "severity": "issue", "code": "MATERIAL_MAP_MISSING", "channels": sorted(missing),
-            "message": "Studio has no assigned map for these verified Blender texture channels.",
+            "message": (
+                "Studio has no assigned normal map. Relief from the Blender normal map is missing."
+                if missing == {"normal"}
+                else "Studio has no assigned map for these verified Blender texture channels."
+            ),
         })
     if absent - missing:
         findings.append({

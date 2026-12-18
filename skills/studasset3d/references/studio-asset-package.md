@@ -4,7 +4,7 @@ Use a native `.rbxm` model file for a studded prop, an animal with editable keyf
 
 ## Preview and export from Codex
 
-In Roblox Studio Edit Mode, select one complete Model under Workspace and use the [local MCP connection](studio-asset-inspection.md#check-the-selection-from-codex). Ask `$studasset3d Preview a package of the selected asset.` The preview names the model, suggests an `.rbxm` filename, and counts parts, joints, attachments, editable clips, and keyframes. Review any issues and hosted asset references before requesting the export.
+In Roblox Studio Edit Mode, select one complete Model under Workspace and use the [local MCP connection](studio-asset-inspection.md#check-the-selection-from-codex). Ask `$studasset3d Preview a package of the selected asset.` The preview names the model, suggests an `.rbxm` filename, and counts parts, joints, attachments, editable clips, and keyframes. Its [portability report](#check-package-portability) shows which mesh and texture components still depend on asset links.
 
 Use `preview_asset_package` and, after the user asks to save the shown package, `export_asset_package` from the [local MCP server](studio-mcp-server.md). Pass the preview's `studioId`, `previewId`, and the absolute output path. For the [CLI fallback](../scripts/inspect-studio-mcp.py), run these commands from the skill directory. Replace the placeholders with the preview ID and the new file's path in an existing local directory.
 
@@ -20,8 +20,8 @@ python scripts/inspect-studio-mcp.py --export-package "<preview-id>" --output "C
 
 ## Export a release folder
 
-1. Select one asset Folder in Studio Edit Mode. Ask `$studasset3d ekspor aset siap rilis` and give the intended existing local output directory. Confirm only the visible checks you completed on the current versions. Use `preview_release_export` with `outputDirectory` and the confirmed `visual_reviewed` model paths.
-2. Review the final filenames and the reasons each other model was skipped. Models must pass release readiness and the portable package check. The preview picks distinct filenames and adds a numeric suffix when a name is already taken. Keep the folder selected.
+1. Select one asset Folder in Studio Edit Mode. Ask `$studasset3d ekspor aset siap rilis` and give the intended existing local output directory. For paired Blender imports, the preview reads the [recorded visual results](studio-import-check.md#review-textures-in-the-studio-viewport) and reports failed or pending reviews. For other assets, supply the confirmed `visual_reviewed` model paths. Use `preview_release_export` with `outputDirectory`.
+2. Review the final filenames, why each other model was skipped, and the portability report for each model. Models must pass release readiness and the portable package check. The preview picks distinct filenames and adds a numeric suffix when a name is already taken. Keep the folder selected.
 3. After the user approves the list, call `export_release_folder` with its `studioId`, `previewId`, and `outputDirectory`. It rechecks release readiness and package contents, verifies every `.rbxm`, then writes the approved files without replacing any existing file. Preview again if the folder, approved models, or destination changed. If another process claims a filename during the final write, report any verified files already written.
 
 Use `--preview-release-export --output-directory DIRECTORY` and repeat `--visual-reviewed MODEL_PATH` for reviewed models in the CLI. To apply, use `--export-release-folder PREVIEW_ID --output-directory DIRECTORY --studio STUDIO_ID`.
@@ -34,6 +34,20 @@ Use `--preview-release-export --output-directory DIRECTORY` and repeat `--visual
 4. Check the studs, connection points, and any required gameplay in the destination. Hosted links still need access there.
 
 For the CLI, repeat `--preview-release-import PACKAGE_PATH` for each file. To place the models, use `--import-release-packages PREVIEW_ID --studio STUDIO_ID`.
+
+## Check package portability
+
+- Native Part geometry and color are stored as Studio properties. A built-in Studio resource is available through Studio. For a linked mesh or texture, the package stores the URI and the destination still needs access. The preview lists each assigned component, such as mesh geometry, color, and the normal map used for studs. A missing assignment or place-scoped resource is shown separately.
+- If a mesh depends on links or place content, keep its matching local Blender `.glb` export for reimport. To check an existing file, pass its absolute path as `backupGlb` to `preview_asset_package`. For `preview_release_export`, pass `backupGlbs` with the exact Studio model path in `model` and the absolute GLB path in `file`.
+- The backup check verifies embedded mesh data and the expected material channels. When the [import file was recorded](studio-import-check.md#track-the-source-file-during-import), `sourceMatch` reports `MATCH` for identical file bytes and `MISMATCH` when the bytes differ, even if both files contain all expected maps. The report shows `NO_RECORD` for earlier imports, `STALE` if the model's recorded mesh or texture references changed, and `UNVERIFIED` when the provided GLB could not be read. A recorded import without a provided file reports `NO_CANDIDATE`. For a saved place, the preview can read local history after reopening on the same computer. Replacing the MeshPart or changing its mesh or texture references requests a recheck. A copied Model gets its own result, even when it has the original name.
+- Use the [GLB import checks](studio-import-check.md) for scale, pivot, and appearance after reimport. A file match covers the recorded source bytes. Package portability and visual checks still apply. Studio-specific attachments, settings, and authored clips remain in the Studio asset.
+
+```powershell
+python scripts/inspect-studio-mcp.py --preview-package --backup-glb "C:/My Exports/Crate.glb"
+python scripts/inspect-studio-mcp.py --preview-release-export --output-directory "C:/My Exports" --release-backup-glb "Workspace.Release.Crate" "C:/My Exports/Crate.glb"
+```
+
+[Roblox Content reference](https://create.roblox.com/docs/reference/engine/enums/ContentSourceType) · [Khronos glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
 
 ## Prepare and export
 
@@ -94,4 +108,4 @@ The check covers supported instance classes, relative positions and pivots, geom
 - `verify(wrapper)` checks an imported package and returns its enclosed Model and report on success. It leaves the tree untouched.
 - `extract(wrapper)` verifies the package and returns a detached Model with its original authored attributes. The caller chooses where to parent it. The imported package stays available for verification.
 
-A report contains `ok`, `issues`, `hosted`, `counts`, and `digest` when available. Code running in a Studio plugin may use the [engine serializer](https://create.roblox.com/docs/reference/engine/classes/SerializationService) to verify native `.rbxm` bytes before parenting the returned instances.
+A report contains `ok`, `issues`, `hosted`, `counts`, `portability`, and `digest` when available. Code running in a Studio plugin may use the [engine serializer](https://create.roblox.com/docs/reference/engine/classes/SerializationService) to verify native `.rbxm` bytes before parenting the returned instances.

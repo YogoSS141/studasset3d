@@ -2,6 +2,7 @@ local selection = game:GetService("Selection")
 local run = game:GetService("RunService")
 local packageModule = loadAssetPackage()
 local transfer = loadPackageTransfer()
+local glbImport = loadGlbImport()
 local state = transfer.state()
 local lifetime = 600
 
@@ -36,27 +37,39 @@ local function preview(options)
 
     local pending = {id = options.previewId, folder = scan.folder, path = scan.path, directory = options.directory,
         jobs = {}, expires = os.clock() + lifetime}
+    local packages, portability = {}, {}
+    for index, model in ipairs(scan.models) do
+        local checked = scan.assets[index]
+        if not checked or model:GetFullName() ~= checked.path or not model:IsDescendantOf(scan.folder) then
+            return blocked("The checked folder contents changed. Preview the release export again.")
+        end
+        local package = packageModule.inspect(model)
+        packages[index] = package
+        package.portability.glbImport = glbImport.read(model, package.portability)
+        portability[index] = package.portability
+    end
     local scheduled, skipped = {}, {}
     for _, candidate in ipairs(options.jobs) do
         local model = scan.models[candidate.index]
         if not model or model:GetFullName() ~= candidate.path or not model:IsDescendantOf(scan.folder) then
             return blocked("The checked folder contents changed. Preview the release export again.")
         end
-        local package = packageModule.inspect(model)
+        local package = packages[candidate.index]
         if package.ok then
-            local summary = {model = candidate.path, filename = candidate.filename, counts = package.counts}
+            local summary = {model = candidate.path, filename = candidate.filename, counts = package.counts, assetIndex = candidate.index}
             table.insert(scheduled, summary)
             table.insert(pending.jobs, {model = model, path = candidate.path, file = candidate.filename,
                 pivot = model:GetPivot(), digest = package.digest, allowHosted = false})
         else
-            table.insert(skipped, {model = candidate.path, status = "PACKAGE_BLOCKED",
+            table.insert(skipped, {model = candidate.path, status = "PACKAGE_BLOCKED", assetIndex = candidate.index,
                 reason = "Resolve the package portability findings before exporting.", issues = package.issues,
                 hosted = package.hosted})
         end
     end
-    if #scheduled == 0 then return {status = "NO_EXPORTS", skipped = skipped, jobs = scheduled} end
+    if #scheduled == 0 then return {status = "NO_EXPORTS", skipped = skipped, jobs = scheduled, portability = portability} end
     state.releasePreview = pending
-    return {status = "PREVIEW", previewId = pending.id, expiresInSeconds = lifetime, skipped = skipped, jobs = scheduled}
+    return {status = "PREVIEW", previewId = pending.id, expiresInSeconds = lifetime,
+        skipped = skipped, jobs = scheduled, portability = portability}
 end
 
 local function claim(options)

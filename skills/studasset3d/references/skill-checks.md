@@ -17,6 +17,15 @@ Use these cases after changing the skill. Run each prompt in a fresh agent chat 
 - Verify — Inspect the square studs on front, back, left, right, top, and underside. Record visible evidence. Use [the modular fence example](asset-sets.md#modular-fence-example) for dimensions and seams. For a barrier brief, test walking from each side and the open route in Play Mode.
 - After delivery — Deliver the fence static and skip the optional animation question. If the brief requests animation, proceed with the requested motion as part of the task.
 
+## Voxel crate with optional paint
+
+**Prompt:** "Create a static voxel crate with a stepped lid, a painted arrow on the front, and beveled square studs. Use a 6:4:4 width, depth, and height ratio."
+
+- For an interactive run, answer the two new-build questions. Try the Blender route using a brief with a clear front. In the plain blockout, check front, side, and three-quarter views. A lid overhang that appears only in profile should be caught before the paint or stud pass. Record which views were actually reviewed.
+- In the Blender finish, check that the arrow reads upright on the intended face, that the color stays within the desired areas, and that the stud pattern remains visible on all six sides, including underneath. Check that editing the color layout leaves stud placement intact.
+- For the native Studio route, repeat the blockout views on the editable Parts with flat colors and inspect the finished surface settings and studs in the same open window. For a default crate without surface artwork, expect no custom Blender paint pass. If an app or visual view is unavailable, record that part as **Not run**.
+- For a mesh export to Studio, run the [painted crate round trip](studio-import-check.md#verify-a-painted-voxel-crate-round-trip). Compare all three GLBs against the original .blend. Expect the missing normal map in the automated report and detect the reversed arrow during visual review.
+
 ## Animation opt-in by asset type
 
 Check the response after a verified new build. In a mixed set, apply the rule to each asset the user can animate separately.

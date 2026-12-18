@@ -55,14 +55,18 @@ python scripts/inspect-studio-mcp.py --studio "<studioId>" --focus-folder-findin
 
 Select the asset folder in Studio Edit Mode and ask Codex `$studasset3d cek kesiapan rilis`. Use `check_release_readiness`. The summary runs the folder check and includes current Studio measurements against any Blender source [paired earlier in this Studio session](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp). Each comparison identifies its source, scale, pivot scope, and source measurement time. Run the paired check again if you edited the Blender source or reopened the place. Use the individual import check if a Blender asset has no paired result yet.
 
-- **Needs fix** means Studio, the paired import check, or a current avatar test found a measurable defect.
+- **Needs fix** means a measured defect or a current visual failure needs correction.
 - **Needs review** means a finding requires more evidence or an automated check could not complete. A rotation with an unknown front axis and an ambiguous floor-contact measurement belong here.
 - **Needs visual review** means the remaining checks cover appearance. Follow the checklist for each model, including the underside of props and plants.
-- **Ready** means the checks that ran came back clear and the listed visual checks were completed on the current revision. Pass `visual_reviewed` with the exact model paths after those checks are confirmed. Repeat visual checks after changing the model.
+- **Ready** means the checks that ran came back clear and the listed visual checks were completed on the current revision. For a paired Blender import, [record the viewport result](studio-import-check.md#review-textures-in-the-studio-viewport) first. A current failed review gives **Needs fix** with the observed defect. A changed import needs a fresh review. For assets without a saved import or restore review, pass `visual_reviewed` with the exact model paths after confirming the listed checks.
+
+For a model with a [saved GLB restore baseline](studio-import-check.md#recheck-one-restored-model), the summary remeasures size, pivot offset, and front. It uses the [recorded appearance review](studio-import-check.md#record-the-restored-models-appearance) for the current mesh and textures. A changed texture needs a fresh visual review. A measured size, pivot, or front mismatch gives **Needs fix** and includes the measured difference. The same checks apply to a release export preview.
 
 For a graded walkway, run the [avatar traversal test](studio-graded-walkway.md#test-avatar-traversal-in-play-mode) or the [automatic gate test](studio-graded-walkway.md#test-three-gate-scenarios) before checking the folder. The summary shows each walkway's current result and test date. The latest result for each test type is saved locally by Roblox place ID or the absolute place file path, and by the walkway's unique path under Workspace. Reopen the same place and run the summary to recheck the saved result against the live walkway and gates. A changed deck, authored route, gate pose, or gate collision configuration calls for retesting. A different place, a moved model, or a copied model at a new path needs its own result.
 
 Places without a verified full file path or Roblox place ID keep their results for the open Studio session. On Windows, persistent records are written under `%LOCALAPPDATA%/StudAsset3D/traversal-history`. An incomplete run still needs review. A passing gate suite counts the expected blockages when both gates are closed as a successful check.
+
+A numbered mesh floor-gap finding marked `previewSeat` can open the [Turunkan ke Alas preview](studio-floor-repair.md#open-a-placement-preview-from-a-release-finding). Use the latest scan and the chosen asset and finding numbers. When the user applies that placement, report the refreshed release summary included with the result.
 
 The report also includes the folder scan ID, so `focus_folder_finding` can frame its Studio findings. Use the [package preview and export workflow](studio-asset-package.md#preview-and-export-from-codex) separately when an asset is ready to package.
 
@@ -98,16 +102,19 @@ python scripts/inspect-studio-mcp.py --compare-asset-version "C:\Asset QA\Walkwa
 ## Read the output
 
 - `MODEL` and `COUNTS` report dimensions, pivot height above the visible base, and counts for parts, meshes, anchored parts, collidable parts, invisible colliders, and rig components. Reported bounds include hidden parts. Invisible collider parts still count for collision.
-- `SUPPORT` samples nearby collidable surfaces from the lowest visible parts, using each part's collision group and excluding the model itself. A positive gap means the sampled bounds sit above the hit surface. A negative gap calls for checking whether the base is embedded or a surface overhead obscured the floor. The tolerance is 0.05 studs. Only consistent hits on a level, anchored block can confirm contact with a level, anchored block. Mesh bounds, tilted parts, uneven support, and unanchored parts require a viewport check. Compare gaps with the intended placement for a hanging or floating asset.
+- `SUPPORT` samples nearby collidable surfaces from the lowest visible parts, using each part's collision group and excluding the model itself. A positive gap means the sampled base sits above the hit surface. A negative gap calls for checking whether the base is embedded or a surface overhead obscured the floor. The tolerance is 0.05 studs. Contact requires every sample to hit the same level, anchored block.
+- For one upright, anchored, rigid MeshPart, the inspector starts with the center and four inset corners of the mesh bounds. If those points miss the flat underside, the inspector samples the lowest flat faces and checks that the same support covers their full footprint. The folder and release reports show the measured gaps under `meshSupport` and mark footprint samples with `samplePattern: mesh_footprint`. Tilted, uneven, partly supported, or unreadable meshes need review. Compare any gap with the intended placement for a hanging or floating asset.
+- To lower a floating import onto its intended flat support, use the [floor placement preview](studio-floor-repair.md#preview-and-lower-an-imported-mesh).
 - `JOINT` identifies missing endpoints, identical endpoints, or references outside the inspected model. An external attachment may be intentional. Inspect motion and joint clearance in Play Mode or the Animation Editor.
 - `RESULT` summarizes the automated checks. `PASS` means the checks that ran found no issue. `ISSUE` marks a measured problem to inspect. `REVIEW` marks a check that needs visual confirmation or context. `INVALID` means the selection or Studio mode must be corrected before rerunning.
 
-The script measures bounding boxes. It cannot confirm the visible shape of studs, exact mesh contact, animation playback, or whether a player can cross a barrier. If Studio is unavailable, give the script and steps and leave those checks pending.
+The script measures bounds and samples floor contact at specific points. Verify the visible shape of studs, contact outside the sampled points, animation playback, and player traversal separately. If Studio is unavailable, give the script and steps and leave those checks pending.
 
 ## Verify changes to the inspector
 
 1. Run the inspector on several known models that cover a static prop, an imported mesh, and a rig. Before and after each run, compare the Explorer selection, model hierarchy, pivot, and part settings. A read-only report must leave those unchanged.
 2. In a safe test area, inspect a level anchored block on a flat support. Raise a temporary copy by a measured distance beyond the tolerance. Check that the report identifies its exact part path and the expected gap. If joint reporting changed, test a temporary joint with a missing endpoint. Remove temporary fixtures and restore the original selection.
-3. Read the Output before reporting the result. Keep visual stud checks, exact mesh contact, and Play Mode behavior separate from the automated report because it samples geometry and reads properties.
+3. Repeat the contact and gap checks with an upright, anchored box mesh and with a mesh whose flat base uses only part of its bounds. For the narrower base, test level contact, a 0.25-stud gap, and a support that leaves part of the base overhanging. Confirm the folder release check reports the measured gap and calls for review when the support covers only part of the footprint.
+4. Read the Output before reporting the result. Report the sampled contact separately from visual stud checks and Play Mode behavior.
 
-[Roblox raycasting guide](https://create.roblox.com/docs/workspace/raycasting)
+[Roblox raycasting guide](https://create.roblox.com/docs/workspace/raycasting) · [Roblox EditableMesh reference](https://create.roblox.com/docs/reference/engine/classes/EditableMesh)

@@ -40,9 +40,10 @@ local function inspectModel(model, quiet)
     elseif pathOnly then
         return {status = "INVALID", reason = "Select a walkway assembled by the grid or graded path helper."}
     end
-    local report = http:JSONDecode(check(model, quiet))
+    local encoded, contactProof = check(model, quiet)
+    local report = http:JSONDecode(encoded)
     report.route = route
-    return report
+    return report, contactProof
 end
 
 if checkFolder then return http:JSONEncode(checkFolder(inspectModel)) end
@@ -69,4 +70,5 @@ if not model or not model:IsDescendantOf(workspace) then
     return invalid(if pathOnly then "Select one assembled walkway Model under Workspace."
         else "Select one Workspace Model or one editable KeyframeSequence under an animal Model.")
 end
-return http:JSONEncode(inspectModel(model))
+local report = inspectModel(model)
+return http:JSONEncode(report)

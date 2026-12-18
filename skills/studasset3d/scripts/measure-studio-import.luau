@@ -122,6 +122,48 @@ local function inspectSelected(options)
     return report
 end
 
+local function measureRestorePair(options)
+    if not game:GetService("RunService"):IsEdit() then
+        return invalid("Stop the playtest and select the source and restored Models in Edit Mode.")
+    end
+
+    local selected = game:GetService("Selection"):Get()
+    local first, second = selected[1], selected[2]
+    if #selected ~= 2 or first == second or not first:IsA("Model") or not second:IsA("Model")
+        or not first:IsDescendantOf(workspace) or not second:IsDescendantOf(workspace) then
+        return invalid("Select the original and restored single-mesh Models together in Workspace.")
+    end
+
+    local firstPath, secondPath = first:GetFullName(), second:GetFullName()
+    if firstPath == secondPath then
+        return invalid("Give the original and restored Models distinct Explorer paths before checking them.")
+    end
+
+    local source, restored
+    if firstPath == options.sourceModel then
+        source, restored = first, second
+    elseif secondPath == options.sourceModel then
+        source, restored = second, first
+    else
+        local report = invalid("Select the original Model at the exact source path from the restore preview.")
+        report.role = "source"
+        return report
+    end
+
+    local sourceReport, sourceMesh = measure(source, {front = options.sourceFront})
+    if sourceReport.status ~= "MEASURED" then
+        sourceReport.role = "source"
+        return sourceReport
+    end
+    local restoredReport, restoredMesh = measure(restored, {front = options.restoredFront})
+    if restoredReport.status ~= "MEASURED" then
+        restoredReport.role = "restored"
+        return restoredReport
+    end
+    return {status = "MEASURED", source = sourceReport.object, restored = restoredReport.object},
+        source, restored, sourceMesh, restoredMesh
+end
+
 local function pairedMeasurement(model)
     local pairs = _G.StudAsset3DImportPairs
     if not pairs then return nil end
@@ -141,7 +183,10 @@ local function pairedMeasurement(model)
     return {
         source = pair.options.source, target = report, studsPerUnit = pair.options.studsPerUnit,
         capturedAt = pair.capturedAt, pivotScope = if root == model then "Model" else "MeshPart",
-    }
+    }, pair
 end
 
-return {inspectSelected = inspectSelected, pairedMeasurement = pairedMeasurement}
+return {
+    inspectSelected = inspectSelected, pairedMeasurement = pairedMeasurement, measure = measure,
+    measureRestorePair = measureRestorePair,
+}

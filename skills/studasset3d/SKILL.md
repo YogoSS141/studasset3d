@@ -43,7 +43,23 @@ For multi-asset briefs, use the [matched asset set workflow](references/asset-se
 
 When asked to inspect selected Blender meshes, such as `$studasset3d cek aset Blender`, use the [Blender MCP inspection](references/blender-inspection.md) in Object Mode. Report measured size, origin, orientation, UVs, and normal-map packing. Use the smooth option only for an intentional smooth finish. Verify the authored front and visible stud coverage directly when the report calls for visual review.
 
-When asked to check a Blender asset after importing it into Roblox Studio, such as `$studasset3d cek hasil impor Blender ke Studio`, use the [paired import check](references/studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp) for one rigid mesh. Confirm both selections and the intended studs per Blender unit. Report size, direction, pivot offset, and identifiable texture channels. Review visible materials and studs in Studio.
+When asked to check a Blender asset after importing it into Roblox Studio, such as `$studasset3d cek hasil impor Blender ke Studio`, use the [paired import check](references/studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp) for one rigid mesh. Confirm both selections and the intended studs per Blender unit. Report size, direction, pivot offset, and identifiable texture channels. For repeatable testing, use the [painted crate cases](references/studio-import-check.md#verify-a-painted-voxel-crate-round-trip).
+
+For `$studasset3d catat sumber impor GLB`, use the [GLB source capture](references/studio-import-check.md#track-the-source-file-during-import). Capture the exact file before opening the Importer. After the local import, select the new single-mesh Model and record the confirmed file and import settings. For an identified place, keep the saved place reference so later sessions can read local import history.
+
+For `$studasset3d pulihkan dari GLB`, follow the [GLB recovery preview](references/studio-import-check.md#preview-restoring-a-local-glb). Select the original single-mesh Model and check the exact local file against its import history. Use the scale, pivot, and intended world front from the preview. If it reports **Settings not recorded**, confirm those three settings manually before proceeding. After approval, recheck the file and import it locally as a separate Model only while the preview passes.
+
+For `$studasset3d cek hasil pemulihan GLB`, use the [Studio restore check](references/studio-import-check.md#verify-the-restored-model-in-studio). Select both Models and compare the size, pivot offset, and world front. Use the original Model path and the intended world front from the preview. Review the paint and visible studs in the Studio viewport.
+
+For `$studasset3d simpan acuan pemulihan GLB`, use the [saved restore measurements](references/studio-import-check.md#recheck-one-restored-model) with the original and restored Models selected. For `$studasset3d cek ulang pemulihan GLB`, select only the restored Model to compare it with the saved size, pivot offset, and intended world front. Report the current visual verdict separately.
+
+For `$studasset3d catat hasil visual pemulihan GLB`, use the [restore viewport review](references/studio-import-check.md#record-the-restored-models-appearance). Record the observed verdict for the restored Model after reviewing its paint and studs.
+
+For `$studasset3d cek visual tekstur GLB`, use the [Studio viewport review](references/studio-import-check.md#review-textures-in-the-studio-viewport) after the paired check. Look at the painted details from the front and check stud coverage on the required faces. Report observations independently of the measured texture assignments.
+
+For `$studasset3d catat hasil cek visual GLB`, record the observed pass, fail, or pending result for the current single-mesh Model and include the reason when it failed. Use the latest viewport review for that Model. The [release summary](references/studio-asset-inspection.md#check-release-readiness) uses the recorded result while the reviewed revision and its Blender pairing remain current.
+
+For `$studasset3d pratinjau koreksi arah impor GLB`, use the [orientation correction](references/studio-import-check.md#preview-an-import-orientation-correction) after verifying the observed local front in the paired check. Confirm the intended world direction and show the proposed turn. Apply the same preview only on request, then report the new comparison and any remaining material findings.
 
 For a Roblox Studio fence with connected sections, use the [modular kit and seam checks](references/studio-fence-kit.md).
 
@@ -60,14 +76,14 @@ For `$studasset3d uji jalur cadangan antar-simpang`, use the same MCP tool with 
 For `$studasset3d uji pintu otomatis`, use [the three gate scenarios](references/studio-graded-walkway.md#test-three-gate-scenarios) via `test_gate_scenarios` with the selected dual-corridor model and two prepared gate parts. Report the observed counts and any unexpected trips for each scenario, and confirm that Studio returned to Edit Mode and the gates retained their original positions.
 
 1. Set scale, front, pivot, palette, and static or animated intent from the brief and project conventions. Check available reference views for silhouette and proportions. Preserve an existing rig, pivot, and scale when editing unless the user requests a change.
-2. Block the silhouette first. Check front, side, and three-quarter views before detailing. Give editable components meaningful names. If motion is requested, set pivots and moving groups before detailing, then test the requested motion.
+2. Block out the primary voxel forms in the selected tool. Run the [blockout review](references/voxel-blockout.md) before adding fine geometry, painted details, or studs. Correct the silhouette and proportions at this stage. Give editable components meaningful names. If motion is requested, set pivots and moving groups before detailing, then test the requested motion. For a Blender mesh with a brief that calls for a custom painted motif or surface artwork, follow the [optional UV color workflow](references/blender-route.md#apply-custom-color-with-uvs) after settling the geometry.
 3. Before delivery, check the result against the voxel style and the chosen reference, when available. Measure dimensions and inspect visual seams, unintended intersections, orientation, floor contact, materials, and collision where relevant. For native Parts, distinguish shared faces from overlapping volumes. For studded assets, verify that the pattern is visible on the intended surfaces before delivery. Report the exact Studio path or editable file and any verification still pending. Keep uploads, publishing, and saves to the scope the user authorized.
 
 For a general request to check the current Roblox Studio selection, such as `$studasset3d cek pilihan saya`, use the [automatic selection check over Studio MCP](references/studio-asset-inspection.md#choose-the-check-from-the-studio-selection). An explicitly selected editable clip runs the paw-contact check in Play Mode and returns to Edit Mode. An assembled flat or graded walkway runs its placed path check. Other selected models run the structure and stud checks.
 
 For a folder of Roblox Studio assets, such as `$studasset3d cek folder ini`, use the [folder check over Studio MCP](references/studio-asset-inspection.md#check-an-asset-folder). Report passed assets, measured issues, and any visual review or invalid results. When the user chooses a finding, use the latest scan to focus it in the open Studio window.
 
-For a release readiness request, such as `$studasset3d cek kesiapan rilis`, use the [release readiness summary](references/studio-asset-inspection.md#check-release-readiness). Report measured defects, incomplete checks, and the visible checks still pending. Include comparisons against Blender sources already paired in the open Studio session. Use visual confirmations only for the current asset revision when the checks were completed.
+For a release readiness request, such as `$studasset3d cek kesiapan rilis`, use the [release readiness summary](references/studio-asset-inspection.md#check-release-readiness). Report measured defects, incomplete checks, and the visible checks still pending. Include comparisons against Blender sources already paired in the open Studio session and the geometry and appearance results from saved GLB restore baselines. Use visual confirmations only for the current asset revision when the checks were completed.
 
 For graded walkways, include the latest current traversal or gate test and its date in the release summary. Saved places can reuse results from local history after reopening. If a test is missing or incomplete, or the tested walkway or gate configuration has changed, report that the walkway needs retesting.
 
@@ -83,11 +99,15 @@ For Roblox Studio build verification or an existing model inspection, use the [r
 
 For a model the user wants to reuse in another place, prepare a [portable Studio asset package](references/studio-asset-package.md). For a selected model, use the [MCP package preview](references/studio-asset-package.md#preview-and-export-from-codex) to show the suggested filename, parts, joints, attachments, editable clips, and any hosted asset links. When the user requests export, write the verified package to the intended local `.rbxm` path. Reimport the local model file and check its studs, connections, and editable clips as applicable.
 
+For `$studasset3d cek portabilitas paket`, show where each mesh and texture component is stored. If the package depends on links, follow the [local GLB backup check](references/studio-asset-package.md#check-package-portability) for the matching Blender export.
+
 For `$studasset3d ekspor aset siap rilis`, use the [folder release export](references/studio-asset-package.md#export-a-release-folder). Confirm visual checks for the current asset revisions, then show the proposed filenames and skipped assets from the selected folder. After the user approves, export the preview to its exact local directory and report the verified files.
 
 For `$studasset3d impor paket rilis`, use the [release import preview](references/studio-asset-package.md#import-release-packages-from-codex) with the local `.rbxm` paths and the destination Folder selected in Studio. Show the verified models, name conflicts, and hosted dependencies. After the user approves, import the verified copies, then review studs and connection points directly in the destination place.
 
-For a requested vertical placement repair on a flat Studio support, follow the [floor placement workflow](references/studio-floor-repair.md).
+For `$studasset3d turunkan ke alas` on one imported mesh, use the [floor placement preview](references/studio-floor-repair.md#preview-and-lower-an-imported-mesh). For a numbered mesh floor-gap finding, [open its linked placement preview](references/studio-floor-repair.md#open-a-placement-preview-from-a-release-finding) from the current folder scan. Show the support and drop distance. Apply that preview after approval and verify contact. For a placement from a numbered folder finding, report the refreshed release summary and any remaining findings. The same guide covers manual placement for native models.
+
+For `$studasset3d uji alur turunkan ke alas`, run the [placement regression](references/studio-floor-repair.md#run-the-placement-regression) on temporary copies of the selected imported model. Report the preview, obstruction, gaps, Undo, and cleanup results.
 
 When changing the Studio inspector, follow the [inspector verification procedure](references/studio-asset-inspection.md#verify-changes-to-the-inspector).
 

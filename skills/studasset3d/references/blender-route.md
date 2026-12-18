@@ -2,14 +2,23 @@
 
 Use when the user selects Blender. Deliver an editable .blend and export FBX only when requested. Confirm available tools before starting. A base mesh generated from a reference is optional. If the tool needs a single image, use one clear full-subject view and retain the remaining views to check proportions. Identify which tool made the geometry and what was changed afterward.
 
-1. Create an isolated collection per asset. Build or clean up the silhouette, keeping flat shading or hard edges where they define the voxel style. Use named objects for material regions or rigid pieces the user will edit independently. For an armature, retain the objects and hierarchy required by the project rig.
+1. Create an isolated collection per asset. Build the primary forms with flat shading or hard edges. Use named objects for material regions or rigid pieces the user will edit independently. For an armature, retain the objects and hierarchy required by the project rig. In Solid view, align the view to the authored front and run the [blockout review](voxel-blockout.md) on the plain mesh. Resolve shape issues before adding smaller features.
 2. Set target dimensions and inspect scale, front, floor contact, and pivot. Inspect face normals, visible seams, and triangulated counts. Keep geometry within the target's measured performance budget and [Roblox's current mesh specifications](https://create.roblox.com/docs/art/modeling/specifications).
-3. Apply the [stud texture pass](#apply-and-check-stud-textures) before delivery, unless the user requests a smooth finish. Keep the editable material colors and pack the texture images.
+3. Keep editable flat material colors by default. If the brief needs custom surface artwork, use the [optional UV color workflow](#apply-custom-color-with-uvs) after settling the geometry. Apply the [stud texture pass](#apply-and-check-stud-textures) unless the user requests a smooth finish. Pack the texture images into the editable .blend.
 4. If FBX is requested, export only the target objects. If Studio import is also requested, check the import settings and result. In the [Studio Importer](https://create.roblox.com/docs/studio/importer), keep `Merge Meshes` off when the asset needs separate pieces. Verify where the importer will write or upload data before confirming. Read back actual dimensions and front direction. Inspect colors, splits, and alignment, and test rig motion if required. For animated rigs, also follow the [animated Studio import check](studio-animated-import.md). For skinned meshes with a flat vertex-color palette, run the [automatic Studio import check](studio-import-check.md).
 
 For a read-only report on selected Blender meshes, use the [Blender MCP inspection](blender-inspection.md). Check the measured geometry and image packing before reviewing the stud finish visually.
 
 After importing one rigid mesh, use the [paired Blender and Studio check](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp) to measure scale, direction, and pivot and check which texture channels arrived.
+
+## Apply custom color with UVs
+
+Use this optional step for Blender meshes when the brief calls for artwork that needs an exact spot on the surface, such as a painted emblem, lettering, or a stripe crossing a corner. A UV map is the flattened layout of the mesh faces used to place that artwork.
+
+1. Set the paintable faces and seam locations on the final geometry. Make a named color UV map (for example, `PaintUV`). Keep uniquely painted areas in their own nonoverlapping islands, leave padding for image filtering, and keep enough texture resolution for the smallest required mark. Use a checker image on the mesh to find stretching and unexpected rotation. Check the seams where artwork should join.
+2. Use the UV layout as a guide to paint the color image. Link an Image Texture in sRGB to Principled BSDF Base Color, using a UV Map node that names the color UV. Inspect the paint on the actual mesh in Material Preview or in a render. Check position, scale, orientation, and color. Look at adjacent faces and take a close view of seams for gaps or bleed.
+3. For a studded .blend, keep the atlas projection on its stud UV map. Point the stud Image Texture and tangent-space Normal Map node at that stud UV, and keep the normal image set to Non-Color. Keep the paint in the Base Color input and the stud relief in Normal. Review the paint and studs together under angled light, then pack both images. For a smooth brief, finish with the color image alone.
+4. If a Studio mesh export is requested, prepare color and tangent-space normal textures for the UV set consumed by the target material. When the source uses separate UV maps, transfer the color and regenerate or bake the normal data for the chosen export UV and its tangent basis. Verify both textures on the exported mesh and in the intended Studio import. See [the paired import check](studio-import-check.md). Native Studio Parts use the [Studio surface pass](studio-builder.md#apply-and-check-studs).
 
 ## Apply and check stud textures
 
