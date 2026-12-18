@@ -4,7 +4,7 @@ Use this for an explicit request to lower an anchored model onto its intended su
 
 ## Preview and lower an imported mesh
 
-1. Select the model containing one upright, anchored, rigid MeshPart in the intended Studio window. Run `$studasset3d turunkan ke alas` or call `preview_seat_import`.
+1. Select the model containing one upright, anchored, rigid MeshPart in the intended Studio window. Run `$studasset3d lower the model to the floor` or call `preview_seat_import`.
 2. Show the reported support, drop distance, and proposed pivot. The preview measures the center and four inset corners of a flat base, or samples the lowest flat faces of an asymmetric base. It checks that one level, anchored block covers the entire measured base. It also checks the full mesh bounds for obstacles throughout the move. If the support or path is ambiguous, report the reason. In Studio, the lavender outline shows the proposed destination, the green markers show the support and contact points, and the red outline identifies an obstacle. If Studio cannot draw the mesh outline, the preview can show its bounds.
 3. After approval, call `apply_seat_import` with the preview's exact `studioId` and `previewId`, keeping the same model selected. The preview lasts ten minutes. Apply rechecks the mesh, full base support, and drop path before lowering the model. It verifies the final gaps and preserves the orientation. One Studio **Undo** restores the original position. The viewport markers are removed when the preview is replaced, applied, or expires.
 
@@ -15,7 +15,7 @@ python scripts/inspect-studio-mcp.py --apply-seat-import PREVIEW_ID --studio STU
 
 ## Open a placement preview from a release finding
 
-Run the [release readiness check](studio-asset-inspection.md#check-release-readiness) on the folder in Studio. A measured mesh floor gap can carry a **Turunkan ke Alas** action marked by the `previewSeat` field. Use the selected finding's one-based asset and finding numbers, the returned scan ID, and the exact Studio ID. Call `focus_folder_finding` with `previewSeat` enabled to select the model and open the usual viewport preview. Read back the support and drop distance. Apply only the returned placement preview after the user approves it.
+Run the [release readiness check](studio-asset-inspection.md#check-release-readiness) on the folder in Studio. A measured mesh floor gap can carry a floor placement preview marked by the `previewSeat` field. Use the selected finding's one-based asset and finding numbers, the returned scan ID, and the exact Studio ID. Call `focus_folder_finding` with `previewSeat` enabled to select the model and open the usual viewport preview. Read back the support and drop distance. Apply only the returned placement preview after the user approves it.
 
 The preview remeasures the same model against the support recorded in the scan. If the asset or support moved, changed, or was replaced, run the folder check again. An obstacle found during the recheck is highlighted in Studio.
 
@@ -27,7 +27,7 @@ python scripts/inspect-studio-mcp.py --focus-folder-finding SCAN_ID ASSET_NUMBER
 
 ## Run the placement regression
 
-In Studio Edit Mode, select one upright, anchored, rigid imported model with a flat base. For an asymmetric-base check, select the restored Voxel Watering Can. Run `$studasset3d uji alur turunkan ke alas` or call `test_seat_import`. Choose the exact open test place if multiple Studio sessions are connected.
+In Studio Edit Mode, select one upright, anchored, rigid imported model with a flat base. For an asymmetric-base check, select the restored Voxel Watering Can. Run `$studasset3d test the floor placement workflow` or call `test_seat_import`. Choose the exact open test place if multiple Studio sessions are connected.
 
 The test creates two temporary copies with gaps of 0.25 and 0.5 studs. It opens the first copy's preview from its numbered release finding, inserts an obstacle to verify that Apply is blocked, then removes it and applies the placement. The report checks a zero gap on the first copy, the remaining 0.5-stud gap on the second, and one isolated Undo of the test placement. It cleans up its copies and restores the source selection.
 

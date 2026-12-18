@@ -24,7 +24,7 @@ python scripts/inspect-studio-mcp.py --studio "My Place.rbxl" --kind inanimate
 
 ## Choose the check from the Studio selection
 
-In the intended place in Edit Mode, select the item in Explorer and ask `$studasset3d cek pilihan saya` or `$studasset3d check my Studio selection`. Use the same local Studio MCP setup described above.
+In the intended place in Edit Mode, select the item in Explorer and ask `$studasset3d check my Studio selection`. Use the same local Studio MCP setup described above.
 
 ```powershell
 python scripts/inspect-studio-mcp.py --check-selection
@@ -40,7 +40,7 @@ Report the route, measurements, and any review still needed. The checks can show
 
 ## Check an asset folder
 
-1. In Studio Edit Mode, select one Folder under Workspace and ask Codex `$studasset3d cek folder ini`. The check follows subfolders and treats each Model it encounters as one asset. Parts and clips outside those models are counted as ignored. Model structure and stud checks and both assembled walkway checks run in Edit Mode. For a full animation check, select the clip separately.
+1. In Studio Edit Mode, select one Folder under Workspace and ask Codex `$studasset3d check this asset folder`. The check follows subfolders and treats each Model it encounters as one asset. Parts and clips outside those models are counted as ignored. Model structure and stud checks and both assembled walkway checks run in Edit Mode. For a full animation check, select the clip separately.
 2. Use `check_asset_folder` and report each asset path and status. Include the important measured findings and the number left out. A folder scan accepts up to 40 models and lists up to six findings per asset, with measured model defects before visual review. Open an individual model for a longer report. The scan preserves asset data, selection, and camera.
 3. To show a finding, ask Codex to focus it by asset and finding number or by an unambiguous description. Use `focus_folder_finding` with the returned `studioId`, `scanId`, and one-based `assetIndex` and `findingIndex`. Studio rechecks the finding and aims the camera at its position. For a finding without a precise position, it frames the model. Results are valid for ten minutes in the same Studio session or until a newer scan replaces them. Run the folder check again when the finding changes.
 
@@ -53,7 +53,7 @@ python scripts/inspect-studio-mcp.py --studio "<studioId>" --focus-folder-findin
 
 ## Check release readiness
 
-Select the asset folder in Studio Edit Mode and ask Codex `$studasset3d cek kesiapan rilis`. Use `check_release_readiness`. The summary runs the folder check and includes current Studio measurements against any Blender source [paired earlier in this Studio session](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp). Each comparison identifies its source, scale, pivot scope, and source measurement time. Run the paired check again if you edited the Blender source or reopened the place. Use the individual import check if a Blender asset has no paired result yet.
+Select the asset folder in Studio Edit Mode and ask Codex `$studasset3d check release readiness`. Use `check_release_readiness`. The summary runs the folder check and includes current Studio measurements against any Blender source [paired earlier in this Studio session](studio-import-check.md#compare-a-selected-rigid-mesh-over-mcp). Each comparison identifies its source, scale, pivot scope, and source measurement time. Run the paired check again if you edited the Blender source or reopened the place. Use the individual import check if a Blender asset has no paired result yet.
 
 - **Needs fix** means a measured defect or a current visual failure needs correction.
 - **Needs review** means a finding requires more evidence or an automated check could not complete. A rotation with an unknown front axis and an ambiguous floor-contact measurement belong here.
@@ -66,7 +66,7 @@ For a graded walkway, run the [avatar traversal test](studio-graded-walkway.md#t
 
 Places without a verified full file path or Roblox place ID keep their results for the open Studio session. On Windows, persistent records are written under `%LOCALAPPDATA%/StudAsset3D/traversal-history`. An incomplete run still needs review. A passing gate suite counts the expected blockages when both gates are closed as a successful check.
 
-A numbered mesh floor-gap finding marked `previewSeat` can open the [Turunkan ke Alas preview](studio-floor-repair.md#open-a-placement-preview-from-a-release-finding). Use the latest scan and the chosen asset and finding numbers. When the user applies that placement, report the refreshed release summary included with the result.
+A numbered mesh floor-gap finding marked `previewSeat` can open the [floor placement preview](studio-floor-repair.md#open-a-placement-preview-from-a-release-finding). Use the latest scan and the chosen asset and finding numbers. When the user applies that placement, report the refreshed release summary included with the result.
 
 The report also includes the folder scan ID, so `focus_folder_finding` can frame its Studio findings. Use the [package preview and export workflow](studio-asset-package.md#preview-and-export-from-codex) separately when an asset is ready to package.
 
@@ -79,7 +79,7 @@ python scripts/inspect-studio-mcp.py --check-release --visual-reviewed "Workspac
 
 ## Retest changed walkways
 
-1. Keep one asset folder selected in Studio Edit Mode. Ask `$studasset3d uji ulang jalur berubah` or call `preview_walkway_retests` to list stale graded walkway tests. The preview shows the change, the previous test mode, and named gates for each runnable job. Studio focuses the first runnable walkway. Missing history and gates that can no longer be identified need manual setup.
+1. Keep one asset folder selected in Studio Edit Mode. Ask `$studasset3d retest changed walkways` or call `preview_walkway_retests` to list stale graded walkway tests. The preview shows the change, the previous test mode, and named gates for each runnable job. Studio focuses the first runnable walkway. Missing history and gates that can no longer be identified need manual setup.
 2. Show the jobs before asking for approval. Keep the folder selected. After the user approves, call `retest_walkway` once per approved job using its `jobIndex` and the same `studioId` and `previewId`. The tool checks that the walkway and gates still match the preview before Play starts. A preview expires after ten minutes of inactivity. Preview again if the approved targets change.
 3. Run the jobs in order and report the observed results and refreshed release summary. Gate tests use the current open and closed poses from the two recorded gate parts. Studio returns to Edit Mode after each job. For gate jobs, allow up to six minutes each.
 
@@ -87,8 +87,8 @@ The CLI uses `--preview-walkway-retests` followed by `--retest-walkway PREVIEW_I
 
 ## Compare asset versions
 
-1. In Studio Edit Mode select the accepted Model or BasePart. Ask Codex `$studasset3d simpan acuan versi aset`. Use `save_asset_baseline` with an absolute path to a new local JSON file in an existing directory. Keep that file for future sessions. The baseline records the asset's bounding dimensions, pivot, and the position and orientation of each ordinary Attachment.
-2. Select the revised version and ask Codex `$studasset3d bandingkan versi aset`. Use `compare_asset_version` with the saved JSON. The selected asset can be a renamed copy. Keep the reference part's path inside the asset so both versions have the same reference. Saving chooses the PrimaryPart if its path is unique, otherwise a uniquely named part near the top of the hierarchy. Each attachment is identified by its relative path. A rename appears as a removal and an addition.
+1. In Studio Edit Mode select the accepted Model or BasePart. Ask Codex `$studasset3d save the asset version baseline`. Use `save_asset_baseline` with an absolute path to a new local JSON file in an existing directory. Keep that file for future sessions. The baseline records the asset's bounding dimensions, pivot, and the position and orientation of each ordinary Attachment.
+2. Select the revised version and ask Codex `$studasset3d compare asset versions`. Use `compare_asset_version` with the saved JSON. The selected asset can be a renamed copy. Keep the reference part's path inside the asset so both versions have the same reference. Saving chooses the PrimaryPart if its path is unique, otherwise a uniquely named part near the top of the hierarchy. Each attachment is identified by its relative path. A rename appears as a removal and an addition.
 3. Report dimensions and pivot changes, added or removed attachments, and the distance or angle of each changed attachment. Dimensions use part bounds along the reference part's axes. Pivot and attachment changes are measured relative to that part, so moving or rotating the whole model keeps the comparison stable. Attachment findings also give the position relative to each version's model pivot. Differences up to 0.01 stud and 1° are ignored.
 4. When the revision is in Workspace, Studio marks the first change and moves the camera there. Pass `focus_attachment` with the exact relative path segments from a finding to view a particular attachment. For a removed attachment, the marker shows its former position relative to the current reference part.
 

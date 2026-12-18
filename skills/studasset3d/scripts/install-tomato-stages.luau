@@ -96,8 +96,8 @@ promptPoint.Name = "Stage Prompt"
 promptPoint.Position = Vector3.new(0, .9, 0)
 promptPoint.Parent = plant.Planter
 local prompt = Instance.new("ProximityPrompt")
-prompt.ActionText = "Tahap berikutnya"
-prompt.ObjectText = "Tunas"
+prompt.ActionText = "Next stage"
+prompt.ObjectText = "Sprout"
 prompt.MaxActivationDistance = 9
 prompt.RequiresLineOfSight = false
 prompt.Parent = promptPoint
@@ -109,7 +109,7 @@ local plant = script.Parent
 local stages = plant:WaitForChild("Stages")
 local prompt = plant.Planter["Stage Prompt"].ProximityPrompt
 local order = {"Sprout", "Flowering", "Fruiting"}
-local labels = {"Tunas", "Berbunga", "Berbuah"}
+local labels = {"Sprout", "Flowering", "Fruiting"}
 local index = 1
 
 local function showStage(nextIndex)

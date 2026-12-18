@@ -1,6 +1,6 @@
 # Check a selected Blender asset from Codex
 
-In Blender, select the mesh objects you want to check in **Object Mode**. In a Codex session with the [StudAsset3D MCP server](studio-mcp-server.md), ask `$studasset3d cek aset Blender`. The `check_blender_selection` tool reads the live selection through the optional StudAsset3D Blender add-on. It preserves the scene, selection, and file. Blender and Codex must run under the same local user.
+In Blender, select the mesh objects you want to check in **Object Mode**. In a Codex session with the [StudAsset3D MCP server](studio-mcp-server.md), ask `$studasset3d check the selected Blender meshes`. The `check_blender_selection` tool reads the live selection through the optional StudAsset3D Blender add-on. It preserves the scene, selection, and file. Blender and Codex must run under the same local user.
 
 ## Install the Blender add-on
 

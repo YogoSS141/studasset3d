@@ -104,7 +104,7 @@ In Play Mode, take the intended avatar from each arm through the landing to the 
 ## Check an assembled graded walkway from Codex
 
 In Studio Edit Mode, select the whole assembled walkway Model in Explorer and run
-`$studasset3d cek pilihan saya` or `$studasset3d cek jalur terpilih`. With the
+`$studasset3d check my Studio selection` or `$studasset3d check the selected path`. With the
 [local MCP server](studio-mcp-server.md), this runs `check_selection`. The CLI
 fallback is `python scripts/inspect-studio-mcp.py --check-path` from the skill
 directory. Add `--clearance-height 7` to the CLI check to match a taller avatar.
@@ -145,7 +145,7 @@ Play Mode when those checks are needed.
 ## Test avatar traversal in Play Mode
 
 1. Select one assembled graded walkway Model in Studio Edit Mode. The test supports a two-ended route, one T-junction, or two T-junctions linked by a single corridor. The Edit Mode check verifies deck connections first. Resolve its findings before testing.
-2. Ask Codex `$studasset3d uji lintas jalur bertingkat`, `$studasset3d uji lintas simpang T`, or `$studasset3d uji lintas antar-simpang`. The [MCP tool](studio-mcp-server.md) `test_graded_walkway` starts a temporary Play Mode session in that Studio. It copies the spawned avatar's rig and walks through the center of each deck. Jumping is disabled, and at each checkpoint the avatar must be grounded on the intended deck at its authored elevation.
+2. Ask Codex `$studasset3d test graded walkway traversal`, `$studasset3d test T-junction traversal`, or `$studasset3d test traversal between junctions`. The [MCP tool](studio-mcp-server.md) `test_graded_walkway` starts a temporary Play Mode session in that Studio. It copies the spawned avatar's rig and walks through the center of each deck. Jumping is disabled, and at each checkpoint the avatar must be grounded on the intended deck at its authored elevation.
 3. Review crossings and missed decks for each trip. The test reports two trips for a two-ended route, six for a single T, and twelve for two connected T junctions. In the twelve-trip test, each endpoint label includes its landing and port. Trips stopped by the same object share one finding while retaining their individual results. Studio returns to Edit Mode and focuses on the Play Mode obstruction when there is a grouped finding. Other failures can show the avatar's stopping point. Each trip has up to 20 seconds of walking. A junction batch has a 55-second limit. Trips that run out of time are reported separately from physical failures.
 
 For a runtime fault check, close a gate after Play starts. A gate on one branch of a single T should block four trips and leave two open. A gate in the corridor between two T junctions should block eight trips and leave four within the individual junctions open. The copied rig uses its walk speed and collision groups. Check player-specific controls and larger junction networks manually.
@@ -158,7 +158,7 @@ python scripts/inspect-studio-mcp.py --test-graded-walkway
 
 Author two four-way landings. Connect them by two separate corridors, each with its own pair of ports. Each of the other two ports at each landing must lead to an outer endpoint. To build a rectangular detour around a straight corridor, use two turn landings and three runs. Select the entire assembled model in Edit Mode. Leave gates open in Edit Mode so the geometry passes the clearance check.
 
-Run `$studasset3d uji jalur cadangan antar-simpang` or call `test_graded_walkway`. Each of the eight inter-junction trips tries the corridor with the shortest total distance between deck centers first. If the avatar is blocked or stops making progress, the tester starts it again from the same endpoint and tries the second corridor. The four local trips walk directly through their own landing. Each attempt has up to 20 seconds of walking and the batch has up to 85 seconds. The report records both attempts when it retries. Studio groups repeated contact with the same gate and marks where the avatar hit it in Play Mode, including when the detour succeeds.
+Run `$studasset3d test the alternate route between junctions` or call `test_graded_walkway`. Each of the eight inter-junction trips tries the corridor with the shortest total distance between deck centers first. If the avatar is blocked or stops making progress, the tester starts it again from the same endpoint and tries the second corridor. The four local trips walk directly through their own landing. Each attempt has up to 20 seconds of walking and the batch has up to 85 seconds. The report records both attempts when it retries. Studio groups repeated contact with the same gate and marks where the avatar hit it in Play Mode, including when the detour succeeds.
 
 | Gate state during Play | Expected result |
 | --- | --- |
@@ -170,7 +170,7 @@ Run `$studasset3d uji jalur cadangan antar-simpang` or call `test_graded_walkway
 
 Use one independent, anchored, collidable BasePart for each gate, outside the walkway Model. Set each part's open pose in Edit Mode. Add an Attachment directly under the gate and place its world position and orientation where the gate's center and axes should be when closed. Name it `StudAsset3DPrimaryClosed` for the shorter corridor and `StudAsset3DAlternateClosed` for the other corridor. The Attachments distinguish the gates regardless of selection order. Leave automated door scripts idle during the test so StudAsset3D controls these two parts.
 
-Select the walkway Model and both gate parts in Studio Explorer. Run `$studasset3d uji pintu otomatis` or call `test_gate_scenarios`. The tool runs all three gate states above in order in one temporary Play session. It moves the copied gates between attempts and checks the exact parts hit. It reports the outcomes for all 36 trips, including unexpected results and timeouts. When the final scenario matches the expected blockages, Studio marks the two impact locations. The gates' open poses in Edit Mode are checked again after Play ends.
+Select the walkway Model and both gate parts in Studio Explorer. Run `$studasset3d test the automatic gates` or call `test_gate_scenarios`. The tool runs all three gate states above in order in one temporary Play session. It moves the copied gates between attempts and checks the exact parts hit. It reports the outcomes for all 36 trips, including unexpected results and timeouts. When the final scenario matches the expected blockages, Studio marks the two impact locations. The gates' open poses in Edit Mode are checked again after Play ends.
 
 Completed graded walks and gate tests appear in the [release readiness summary](studio-asset-inspection.md#check-release-readiness). Reopening a saved place preserves locally recorded results. The summary rechecks the walkway and any tested gates before using them.
 
