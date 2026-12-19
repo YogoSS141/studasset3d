@@ -44,7 +44,11 @@ Open the [editable Voxel Rabbit project](skills/studasset3d/assets/voxel-rabbit-
 
 From the repo root, run `python tools/check_skill_package.py --install` to check internal links and verify a clean Codex installation. The installation check compares the installed files with the source and needs Node.js and Skills CLI. Omit `--install` to check the links only.
 
-Run `python -B -m unittest discover -s tests -v` to check how StudAsset3D handles saved Slate Wall Kit evidence and mismatched GLBs. The [GitHub Actions workflow](.github/workflows/studasset3d-checks.yml) runs both commands for changes to `main`. Check studs visually and run avatar traversal separately in Roblox Studio.
+Run `python -B -m unittest discover -s tests -v` to check how StudAsset3D handles saved Slate Wall Kit evidence and mismatched GLBs. Check studs visually and run avatar traversal separately in Roblox Studio.
+
+Run `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tests/blender_preflight.py` from the repo root with Blender 5.2 LTS on your path. It runs the GLB preflight against the painted crate and watering can, checking overlapping paint UV faces and the triangle budget. The tests do not save either Blender file.
+
+The [GitHub Actions workflow](.github/workflows/studasset3d-checks.yml) runs the package, wall restore, and Blender preflight checks for changes to `main`.
 
 ## Update a local Codex installation
 
