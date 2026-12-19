@@ -44,6 +44,8 @@ Open the [editable Voxel Rabbit project](skills/studasset3d/assets/voxel-rabbit-
 
 From the repo root, run `python tools/check_skill_package.py --install` to check internal links and verify a clean Codex installation. The installation check compares the installed files with the source and needs Node.js and Skills CLI. Omit `--install` to check the links only.
 
+Run `python -B -m unittest discover -s tests -v` to check how StudAsset3D handles saved Slate Wall Kit evidence and mismatched GLBs. The [GitHub Actions workflow](.github/workflows/studasset3d-checks.yml) runs both commands for changes to `main`. Check studs visually and run avatar traversal separately in Roblox Studio.
+
 ## Update a local Codex installation
 
 Make changes in this repository under `skills/studasset3d`. Run `python tools/check_skill_package.py --sync-codex` from the repo root to check links, install the current skill under `~/.agents/skills/studasset3d`, and verify the copied files byte for byte. The command saves the previous installation under `~/.agents/skill-backups/studasset3d` when it replaces it. Use `--codex-skills-dir` if Codex reads skills from another directory.
